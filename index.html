@@ -10605,8 +10605,8 @@ function stockSummaryView(){
     const m=bankFeedMoves.find(x=>x.id===id);if(!m||m.direction!=='Giriş')return;
     const list=state.bankIncomingV7=Array.isArray(state.bankIncomingV7)?state.bankIncomingV7:[],bid='BI-'+bankHashV7('FEED|'+(m.fingerprint||m.id));
     const same=list.find(b=>b.id===bid||(b.accountId===m.bankId&&Math.abs(Number(b.amount)-Number(m.amount))<0.01&&localDayV7(new Date(b.date))===localDayV7(new Date(m.date))&&String(b.description||'')===String(m.description||'')));
-    if(same){if(same.status==='gizli')same.status='bekliyor';}
-    else{const chk=bankDescCheckV7(m.description||''),acc=state.bankAccounts.find(x=>x.id===m.bankId);list.unshift({id:bid,date:m.date,amount:Math.round(Number(m.amount)*100)/100,description:m.description||'',sender:m.counterparty||'',tckn:m.tckn||chk.tc||'',level:chk.level,msg:chk.msg,accountId:m.bankId,accountName:acc?(acc.bank||acc.name||''):'',status:'bekliyor',seenAt:now(),bankFeedId:m.id});}
+    if(same){if(same.status==='gizli')same.status='bekliyor';same.manualInvoice=true;}
+    else{const chk=bankDescCheckV7(m.description||''),acc=state.bankAccounts.find(x=>x.id===m.bankId);list.unshift({id:bid,date:m.date,amount:Math.round(Number(m.amount)*100)/100,description:m.description||'',sender:m.counterparty||'',tckn:m.tckn||chk.tc||'',level:chk.level,msg:chk.msg,accountId:m.bankId,accountName:acc?(acc.bank||acc.name||''):'',status:'bekliyor',seenAt:now(),bankFeedId:m.id,manualInvoice:true});}
     m.status='Faturada';m.sentToInvoiceAt=now();saveBankFeed();audit(`Banka hareketi faturaya gönderildi: ${money(m.amount)} "${String(m.description||'').slice(0,60)}"`,'Banka');save();render();
     toast('Fatura → Gelen Havaleler listesine gönderildi (banka bakiyesi değişmedi)');
   }
@@ -10851,9 +10851,11 @@ function stockSummaryView(){
     if(editable){['hiName','hiTckn','hiVkn','hiKarat','hiGram','hiTotal','hiGold','hiItemName'].forEach(id=>document.getElementById(id)?.addEventListener('input',refresh));['hiKarat','hiType'].forEach(id=>document.getElementById(id)?.addEventListener('change',refresh));refresh();}
     document.getElementById('invPrintDraft')?.addEventListener('click',()=>{collect();save();printInvoiceDraftV7(r.id);});
   }
-  function bankIncomingMatchMoveV7(b){const day=localDayV7(new Date(b.date));return (state.financeMoves||[]).find(m=>m.direction==='Giriş'&&m.accountKind==='Banka'&&(!b.accountId||m.accountId===b.accountId)&&localDayV7(new Date(m.date))===day&&Math.abs(Number(m.tlAmount??m.amount??0)-b.amount)<0.01)||null;}
+  /* Havale, aynı gün aynı tutarlı bir SATIŞ tahsilatıyla eşleşiyorsa satışın fatura taslağından faturalanır (Gelen Havaleler'de gizlenir).
+     Döviz satışı, cari tahsilat gibi satış olmayan kayıtlarla eşleşmesi havaleyi gizlemez. */
+  function bankIncomingMatchMoveV7(b){const day=localDayV7(new Date(b.date)),saleDocs=new Set((state.sales||[]).filter(x=>x.status!=='İptal').map(x=>String(x.docNo||x.id)));return (state.financeMoves||[]).find(m=>saleDocs.has(String(m.sourceDocNo||''))&&m.direction==='Giriş'&&m.accountKind==='Banka'&&(!b.accountId||m.accountId===b.accountId)&&localDayV7(new Date(m.date))===day&&Math.abs(Number(m.tlAmount??m.amount??0)-b.amount)<0.01)||null;}
   function bankIncomingForMoveV7(m){const day=localDayV7(new Date(m.date)),a=Number(m.tlAmount??m.amount??0);return (state.bankIncomingV7||[]).find(b=>(!b.accountId||m.accountId===b.accountId)&&localDayV7(new Date(b.date))===day&&Math.abs(b.amount-a)<0.01)||null;}
-  function bankIncomingPendingV7(){return (state.bankIncomingV7||[]).filter(b=>b.status==='bekliyor'&&bankIsTransferV7(null,b.description)&&!state.invoiceRecords.some(r=>r.bankIncomingId===b.id&&r.status!=='İptal')&&!bankIncomingMatchMoveV7(b));}
+  function bankIncomingPendingV7(){return (state.bankIncomingV7||[]).filter(b=>b.status==='bekliyor'&&bankIsTransferV7(null,b.description)&&!state.invoiceRecords.some(r=>r.bankIncomingId===b.id&&r.status!=='İptal')&&(b.manualInvoice||!bankIncomingMatchMoveV7(b)));}
   function createBankIncomingInvoiceDraftV7(id){
     const b=(state.bankIncomingV7||[]).find(x=>x.id===id);if(!b)return toast('Havale bulunamadı','err');
     if(state.invoiceRecords.some(r=>r.bankIncomingId===b.id&&r.status!=='İptal'))return toast('Bu havale için zaten fatura kaydı var','err');
