@@ -2018,6 +2018,24 @@ test('veri kontrol raporu: temiz veride hata yok; 1000 üstü milyemli cari iade
   await p.context().close();
 });
 
+test('gelen havale aynı tutarlı döviz satışıyla eşleşse de Gelen Havaleler listesinde çıkar (yalnız satış eşleşmesi gizler)', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st = fb.db.state, bank = st.bankAccounts[0], now = new Date().toISOString();
+  st.financeMoves = [{ id: 'FIN-DS', period: st.activePeriod, date: now, direction: 'Giriş', type: 'Döviz Satış', accountKind: 'Banka', accountId: bank.id, amount: 12750, tlAmount: 12750, accountCurrency: 'TL', sourceDocNo: 'DS-2026-009402' }, ...(st.financeMoves || [])];
+  st.bankIncomingV7 = [{ id: 'BI-DS', date: now, amount: 12750, description: 'DENEME KİŞİ ALTIN ÖDEMESİ ELDEN TESLİM ALDIM 10000000146', tckn: '10000000146', level: 'uygun', msg: '', accountId: bank.id, status: 'bekliyor' }];
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => document.querySelector('[data-go="invoices"],[data-route="invoices"]').click());
+  await p.waitForTimeout(400);
+  await p.evaluate(() => document.querySelector('[data-invoice-view="havale"]').click());
+  await p.waitForTimeout(400);
+  assert.match(await p.evaluate(() => document.querySelector('.content').innerText), /DENEME KİŞİ ALTIN ÖDEMESİ/);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('gider pusulası: hurda alışından düzenlenir, numara sırayla gider, iptal numarayı boşaltmaz', async () => {
   const fb = createFakeFirebase();
   let p = await newDevice(browser, appUrl, fb);
