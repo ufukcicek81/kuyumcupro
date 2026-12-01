@@ -1273,6 +1273,11 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
 
   const LIVE_PRICE_INTERVAL_MS = 5000;
 
+  /* Çıktı logosu (Asil Kuyumculuk, siyah-beyaz): fiş yazıcı resmi için açılışta data URL'ye çevrilir; A4 çıktılarda adresiyle kullanılır. */
+  var printLogoDataV8='';
+  try{fetch('./logo-fis.png').then(function(r){return r.ok?r.blob():null;}).then(function(b){if(!b)return;var fr=new FileReader();fr.onload=function(){printLogoDataV8=String(fr.result||'');};fr.readAsDataURL(b);}).catch(function(){});}catch(_){}
+  function printLogoSrcV8(){return printLogoDataV8||(function(){try{return new URL('logo-fis.png',location.href).href;}catch(_){return 'logo-fis.png';}})();}
+  function printLogoHtmlV8(hMm){return '<div style="text-align:center;margin:0 0 6px"><img src="'+printLogoSrcV8()+'" alt="Asil Kuyumculuk" style="height:'+(hMm||18)+'mm;max-width:70mm;object-fit:contain"></div>';}
   const money = (n, cur='TL') => new Intl.NumberFormat('tr-TR', {minimumFractionDigits:2, maximumFractionDigits:2}).format(Number(n||0)) + ' ' + cur;
   const qty = n => new Intl.NumberFormat('tr-TR', {minimumFractionDigits:0, maximumFractionDigits:3}).format(Number(n||0));
   // Geçmiş tarihli satışta kayıtlar seçilen güne yazılır (nowOverrideV7). Senkron / kayıt saati her zaman gerçek zamandır (realNow).
@@ -3956,7 +3961,7 @@ function stockSummaryView(){
       .ok{text-align:center;font-size:16px;margin:8px 0;padding:4px;border:2px solid #000}
       .miss{font-size:12px;font-weight:700;margin-top:6px}
     </style></head><body>
-      <h1>${esc(state.settings?.companyName||'ASİL KUYUMCULUK')}</h1><h2>KASA SAYIM RAPORU</h2>
+      ${printLogoHtmlV8(16)}<h1>${esc(state.settings?.companyName||'ASİL KUYUMCULUK')}</h1><h2>KASA SAYIM RAPORU</h2>
       <table class="sum">${line('Tarih',esc(trDate(rec.date)))}${line('Sayan',esc(rec.user||''))}${line('Sayılan satır',`${rec.counted.length} / ${rec.rows.length}`)}${line('Tutan',String(rec.counted.length-diff))}${line('Farklı',String(diff))}${hasNet?line('Altın farkı',`${hasNet>0?'+':''}${qty(hasNet)} HAS`):''}</table>
       ${diff?'':'<div class="ok">KASA TUTUYOR</div>'}
       ${sec('AL — SİSTEME GİRİŞ','Kasada fazla: alış / giriş / tahsilat girilmemiş olabilir',rec.al)}
@@ -4039,7 +4044,7 @@ function stockSummaryView(){
     });
     document.getElementById('goldPrintV7')?.addEventListener('click',()=>{
       const w=window.open('','_blank','width=900,height=800');if(!w)return toast('Tarayıcı açılır pencereyi engelledi','err');
-      w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Altın Stokları</title><style>*{color:#000!important;background:#fff!important}body{font-family:Arial,sans-serif;margin:8mm;font-weight:700}h2{margin:0 0 6px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #000;padding:3px 6px}th{text-align:left;border-bottom:2px solid #000}.num{text-align:right}tr.total td,tr.kasa td{font-weight:900;border-top:2px solid #000;border-bottom:2px solid #000}tr.gap td{border:0}</style></head><body><h2>${esc(state.settings?.companyName||'ASİL KUYUMCULUK')} — ALTIN STOKLARI</h2><div>Dönem ${state.activePeriod} · ${new Date().toLocaleString('tr-TR')}</div><br>${goldStockTableHtmlV7(rows)}<script>window.onload=()=>setTimeout(()=>window.print(),200)<\/script></body></html>`);
+      w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Altın Stokları</title><style>*{color:#000!important;background:#fff!important}body{font-family:Arial,sans-serif;margin:8mm;font-weight:700}h2{margin:0 0 6px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #000;padding:3px 6px}th{text-align:left;border-bottom:2px solid #000}.num{text-align:right}tr.total td,tr.kasa td{font-weight:900;border-top:2px solid #000;border-bottom:2px solid #000}tr.gap td{border:0}</style></head><body>${printLogoHtmlV8(18)}<h2>${esc(state.settings?.companyName||'ASİL KUYUMCULUK')} — ALTIN STOKLARI</h2><div>Dönem ${state.activePeriod} · ${new Date().toLocaleString('tr-TR')}</div><br>${goldStockTableHtmlV7(rows)}<script>window.onload=()=>setTimeout(()=>window.print(),200)<\/script></body></html>`);
       w.document.close();
     });
     const wrap=document.querySelector('#modalRoot .gold-wrap-v7');
@@ -5770,7 +5775,7 @@ function stockSummaryView(){
       draw();const box=document.getElementById('dailySalesReportResult');if(!box)return;
       const from=document.getElementById('dsrFrom')?.value||today,to=document.getElementById('dsrTo')?.value||today,w=window.open('','_blank','width=1280,height=850');
       if(!w)return toast('Yazdırma penceresi açılamadı. Açılır pencereye izin verin.','err');
-      w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Günlük Satış Raporu</title><style>body{font:12px Arial,sans-serif;color:#111;padding:20px}h2{margin:0 0 6px}p{margin:0 0 16px;color:#555}.grid{display:flex;gap:10px;flex-wrap:wrap}.card{border:1px solid #bbb;padding:8px 12px}.metric .label,.metric .foot{font-size:10px}.metric .value{font-weight:700;font-size:16px}.table-wrap{overflow:visible}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:5px;text-align:left}th{background:#eee}.num{text-align:right}.positive{color:#086b2f}.negative{color:#9b1c1c}.summary-row{display:flex;justify-content:flex-end;gap:20px;margin-top:10px;font-size:14px;font-weight:700}@media print{body{padding:0}.table{font-size:9px}}</style></head><body><h2>ASİL KUYUMCU PRO — GÜNLÜK SATIŞ RAPORU</h2><p>${from} → ${to}</p>${box.innerHTML}</body></html>`);
+      w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Günlük Satış Raporu</title><style>body{font:12px Arial,sans-serif;color:#111;padding:20px}h2{margin:0 0 6px}p{margin:0 0 16px;color:#555}.grid{display:flex;gap:10px;flex-wrap:wrap}.card{border:1px solid #bbb;padding:8px 12px}.metric .label,.metric .foot{font-size:10px}.metric .value{font-weight:700;font-size:16px}.table-wrap{overflow:visible}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:5px;text-align:left}th{background:#eee}.num{text-align:right}.positive{color:#086b2f}.negative{color:#9b1c1c}.summary-row{display:flex;justify-content:flex-end;gap:20px;margin-top:10px;font-size:14px;font-weight:700}@media print{body{padding:0}.table{font-size:9px}}</style></head><body>${printLogoHtmlV8(18)}<h2>ASİL KUYUMCU PRO — GÜNLÜK SATIŞ RAPORU</h2><p>${from} → ${to}</p>${box.innerHTML}</body></html>`);
       w.document.close();w.focus();setTimeout(()=>w.print(),250);
     });
     draw();
@@ -10183,7 +10188,7 @@ function stockSummaryView(){
     w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Kimlik Tespit Formu - ${esc(r.fullName||'')}</title><style>
       @page{size:A4;margin:9mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;margin:0;font-size:9.4px;line-height:1.28}.head{text-align:center;border-bottom:1.8px solid #111;padding-bottom:5px;margin-bottom:6px}.head h1{font-size:15px;margin:2px 0}.head h2{font-size:10.5px;margin:0;font-weight:700}.meta{display:flex;justify-content:space-between;gap:6px;margin-bottom:6px;font-size:8.4px}.tag{border:1px solid #555;padding:3px 5px;border-radius:3px}.info{display:grid;grid-template-columns:1fr 1fr;gap:3px 6px}.item{border:1px solid #777;padding:3px 5px;min-height:27px}.item small{display:block;color:#555;font-size:7.8px;margin-bottom:1px}.item strong{font-size:9.3px;word-break:break-word}.section{border:1px solid #555;margin-top:6px;padding:6px}.section h3{font-size:10.5px;margin:0 0 4px}.section p{margin:2px 0}.checks{margin-top:5px;border:1.5px solid #222;padding:6px}.check{margin:4px 0;font-size:9.2px}.marketing{margin-top:5px;padding-top:5px;border-top:1px dashed #777}.signatures{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:7px}.sig{height:67px;border:1px solid #555;padding:5px;text-align:center}.sig strong{display:block;margin-bottom:5px;font-size:9px}.footer{margin-top:5px;font-size:7.5px;color:#444}.no-print{margin:0 0 6px;text-align:right}.no-print button{padding:6px 12px;font-weight:700}@media print{.no-print{display:none}}
     </style></head><body><div class="no-print"><button onclick="window.print()">YAZDIR</button></div>
-      <div class="head"><h1>${esc(company)}</h1><h2>MÜŞTERİ TANIMA, KİMLİK TESPİTİ VE KVKK AYDINLATMA/BEYAN FORMU</h2></div>
+      ${printLogoHtmlV8(16)}<div class="head"><h1>${esc(company)}</h1><h2>MÜŞTERİ TANIMA, KİMLİK TESPİTİ VE KVKK AYDINLATMA/BEYAN FORMU</h2></div>
       <div class="meta"><span class="tag">Kayıt No: ${esc(r.id)}</span><span class="tag">Tarih: ${esc(new Date().toLocaleString('tr-TR'))}</span><span class="tag">Risk: ${esc(risk)}</span></div>
       <div class="info">${items}</div>
       <div class="section"><h3>6698 SAYILI KVKK KAPSAMINDA AYDINLATMA</h3>
@@ -10801,8 +10806,9 @@ function stockSummaryView(){
   /* Fatura fişinin logosu: Fiş Yazıcı ayarlarındaki logo; yoksa programın Asil Kuyumculuk logosu (logo.png) beyaz zeminli resme çevrilir. */
   async function invoiceReceiptLogoV7(){
     try{const p=receiptPrinterV644();if(p&&p.logoData)return p.logoData;}catch(_){}
+    if(printLogoDataV8)return printLogoDataV8;
     if(invoiceReceiptLogoV7.cache!=null)return invoiceReceiptLogoV7.cache;
-    try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src='./logo.png';});
+    try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src='./logo-fis.png';});
       const w=Math.min(320,img.width||320),h=Math.max(1,Math.round((img.height||320)*w/(img.width||320))),c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(img,0,0,w,h);
       /* Koyu zeminli logo termal kâğıtta kara blok olur: çoğu koyuysa renkler ters çevrilir (beyaz zemin, siyah çizgi). */
       const d=g.getImageData(0,0,w,h),a=d.data;let sum=0;for(let i=0;i<a.length;i+=4)sum+=(a[i]*299+a[i+1]*587+a[i+2]*114)/1000;if(sum/(a.length/4)<128){for(let i=0;i<a.length;i+=4){a[i]=255-a[i];a[i+1]=255-a[i+1];a[i+2]=255-a[i+2];}g.putImageData(d,0,0);}
@@ -10843,7 +10849,7 @@ function stockSummaryView(){
       body{margin:0}.receipt{width:72mm;font-family:Arial,Helvetica,sans-serif;font-size:11.5px;color:#000;line-height:1.3}
       .c{text-align:center}.h{font-size:15px;font-weight:800}.t{font-size:14px;font-weight:800;border:2px solid #000;padding:3px;margin:6px 0}
       .rl{display:flex;justify-content:space-between;gap:6px}.sm{font-size:10.5px}.hr{border-top:1px dashed #000;margin:5px 0}.it{margin:3px 0}
-      .tot{font-size:14px;font-weight:800}.qr{display:block;margin:6px auto;width:40mm;height:40mm}.br{word-break:break-all}
+      .tot{font-size:14px;font-weight:800}.qr{display:block;margin:4px auto;width:30mm;height:30mm}.qr2{width:24mm;height:24mm}.br{word-break:break-all}
     </style></head><body><div class="receipt">
       ${logo?`<div class="c"><img src="${logo}" style="display:block;max-width:34mm;max-height:22mm;margin:0 auto 2mm"></div>`:''}
       <div class="c h">${esc(cfg.companyTitle||state.settings.companyName||'')}</div>
@@ -10862,7 +10868,7 @@ function stockSummaryView(){
       <div class="rl tot"><span>ÖDENECEK TUTAR</span><span>${m(total)}</span></div>
       <div class="hr"></div>
       ${qrUrl?`<div class="c sm"><b>GİB karekodu</b></div><img class="qr" src="${qrUrl}">`:''}
-      ${viewUrl?`<div class="hr"></div><div class="c sm"><b>Faturanızı telefonda açmak için</b><br>bu karekodu okutun</div><img class="qr" src="${viewUrl}">`:''}
+      ${viewUrl?`<div class="hr"></div><div class="c sm"><b>Faturanızı telefonda açmak için</b><br>bu karekodu okutun</div><img class="qr qr2" src="${viewUrl}">`:''}
       <div class="c"><b>İRSALİYE YERİNE GEÇER</b></div>
       <div class="c sm">${earsiv?(rc.email?'e-Arşiv izni kapsamında elektronik ortamda iletilmiştir.':'Gönderim şekli: KÂĞIT'):'Bu belge e-Fatura\'nın bilgi amaçlı çıktısıdır.'}</div>
       <div class="c sm">Karekod, GİB e-Belge karekod standardında fatura bilgilerini (VKN/TCKN, fatura no, ETTN, tutarlar) içerir.</div>
@@ -10872,7 +10878,7 @@ function stockSummaryView(){
   }
   function printInvoiceDraftV7(id){
     const r=state.invoiceRecords.find(x=>x.id===id);if(!r)return;const w=window.open('','_blank');if(!w)return toast('Yazdırma penceresi açılamadı. Açılır pencere iznini kontrol edin.','err');
-    w.document.open();w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Fatura Taslağı ${esc(r.saleDocNo)}</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;color:#000;font-size:12px}h1{font-size:17px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #000;padding:4px 5px;text-align:left}.num{text-align:right}.summary-row{display:flex;justify-content:space-between;border-bottom:1px solid #999;padding:3px 0}.summary-row.total{font-size:15px;font-weight:700;border-bottom:2px solid #000}.notice{margin-top:8px;font-size:10px}small{font-size:10px}.no-print{margin-bottom:8px}@media print{.no-print{display:none}}</style></head><body><div class="no-print"><button onclick="window.print()">YAZDIR</button></div><h1>FATURA TASLAĞI</h1><div>Resmî fatura değildir; entegratöre gönderilince fatura numarası alır.</div>${invoiceDraftHtmlV7(r,false)}</body></html>`);w.document.close();setTimeout(()=>{try{w.focus();w.print();}catch(_){}} ,300);
+    w.document.open();w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Fatura Taslağı ${esc(r.saleDocNo)}</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;color:#000;font-size:12px}h1{font-size:17px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #000;padding:4px 5px;text-align:left}.num{text-align:right}.summary-row{display:flex;justify-content:space-between;border-bottom:1px solid #999;padding:3px 0}.summary-row.total{font-size:15px;font-weight:700;border-bottom:2px solid #000}.notice{margin-top:8px;font-size:10px}small{font-size:10px}.no-print{margin-bottom:8px}@media print{.no-print{display:none}}</style></head><body><div class="no-print"><button onclick="window.print()">YAZDIR</button></div>${printLogoHtmlV8(18)}<h1>FATURA TASLAĞI</h1><div>Resmî fatura değildir; entegratöre gönderilince fatura numarası alır.</div>${invoiceDraftHtmlV7(r,false)}</body></html>`);w.document.close();setTimeout(()=>{try{w.focus();w.print();}catch(_){}} ,300);
   }
   /* Gelen havaleden fatura: bankaya giren havale/EFT fatura ekranına düşer; tutar altın bedeli (istisna, KDV %0)
      ve KDV dahil işçilik olarak bölünür. Örn. 100.000 TL, altın 98.000 → işçilik 2.000 (KDV dahil): matrah 1.666,67 + KDV 333,33. */
@@ -11004,7 +11010,7 @@ function stockSummaryView(){
   }
   function gpDocHtmlV7(v,copy){
     const cfg=gpSettingsV7(),ic=state.invoiceSettings||{},d=new Date(v.date).toLocaleDateString('tr-TR');
-    return `<div class="gp"><div class="gp-head"><div><h1>GİDER PUSULASI</h1><div class="copy">${copy}</div></div><div class="gp-no"><div>Seri / Sıra No: <b>${esc(v.no)}</b></div><div>Tarih: <b>${esc(d)}</b></div></div></div>
+    return `<div class="gp">${printLogoHtmlV8(16)}<div class="gp-head"><div><h1>GİDER PUSULASI</h1><div class="copy">${copy}</div></div><div class="gp-no"><div>Seri / Sıra No: <b>${esc(v.no)}</b></div><div>Tarih: <b>${esc(d)}</b></div></div></div>
       <table class="kv"><tr><th colspan="2">DÜZENLEYEN (ALICI)</th><th colspan="2">SATICI</th></tr>
       <tr><td>Ünvan</td><td>${esc(ic.companyTitle||state.settings?.companyName||'')}</td><td>Adı Soyadı</td><td>${esc(v.seller.name)}</td></tr>
       <tr><td>${String(ic.companyVkn||'').length===11?'TCKN':'VKN'}</td><td>${esc(ic.companyVkn||'')}</td><td>TC Kimlik No</td><td>${esc(v.seller.tckn)}</td></tr>
@@ -11184,7 +11190,7 @@ function stockSummaryView(){
     var printWidth=w>=80?70:46;
     var company=state.settings.companyName||'ASİL KUYUMCULUK',branch=state.settings.branch||'';
     var css='@page{size:'+w+'mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif}.receipt{width:'+printWidth+'mm;max-width:100%;padding:1.5mm 1mm;overflow-wrap:anywhere;font-size:11px;line-height:1.2}.center{text-align:center}.brand{font-size:14px;font-weight:900;letter-spacing:.3px}.branch{font-size:10px;margin-top:1px}.dash{border-top:1px dashed #000;margin:3px 0}.title{font-size:12px;font-weight:900;text-align:center;margin:3px 0}.rp{display:table;table-layout:fixed;width:100%;padding:1px 0;break-inside:avoid;page-break-inside:avoid}.rp>*{display:table-cell;vertical-align:top;white-space:normal;overflow-wrap:anywhere;word-wrap:break-word;word-break:break-word}.rp span:first-child{color:#222;font-size:10px;width:30%;padding-right:4px}.rp b,.rp span:last-child{text-align:left;width:70%}.rp span:first-child:after{content:":"}.items{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:4px}.items th,.items td{font-size:10px;padding:3px 1px;border-bottom:1px dotted #999;vertical-align:top}.items th{text-align:left}.items .num{text-align:right}.total{font-size:13px;font-weight:900}.note{font-size:9px;margin-top:3px}.sign{display:flex;justify-content:space-between;gap:12px;margin-top:12px}.sign div{width:48%;border-top:1px solid #000;padding-top:3px;text-align:center;font-size:9px}';
-    return '<!doctype html><html lang="tr"><head><meta charset="utf-8"><style>'+css+'</style></head><body><div class="receipt">'+(p.logoData?'<div class="center"><img alt="Logo" style="display:block;max-width:28mm;max-height:10mm;margin:0 auto 1mm" src="'+esc(p.logoData)+'"></div>':'')+'<div class="center brand">'+esc(company)+'</div>'+(branch?'<div class="center branch">'+esc(branch)+'</div>':'')+(p.contactPhone?'<div class="center branch">Tel: '+esc(p.contactPhone)+'</div>':'')+(p.contactAddress?'<div class="center branch">'+esc(p.contactAddress)+'</div>':'')+'<div class="dash"></div><div class="title">'+esc(title)+'</div>'+receiptPairV644('Belge',docNo||'-',true)+receiptPairV644('Tarih',trDate(date||now()),false)+(party?receiptPairV644('Cari / Müşteri',party,false):'')+'<div class="dash"></div>'+body+'<div class="dash"></div><div class="note center">'+esc(footer||'Bilgi fişidir. Mali değeri olan belge yerine geçmez.')+'</div></div></body></html>';
+    return '<!doctype html><html lang="tr"><head><meta charset="utf-8"><style>'+css+'</style></head><body><div class="receipt">'+((p.logoData||printLogoDataV8)?'<div class="center"><img alt="Logo" style="display:block;max-width:42mm;max-height:20mm;margin:0 auto 1mm" src="'+esc(p.logoData||printLogoDataV8)+'"></div>':'')+'<div class="center brand">'+esc(company)+'</div>'+(branch?'<div class="center branch">'+esc(branch)+'</div>':'')+(p.contactPhone?'<div class="center branch">Tel: '+esc(p.contactPhone)+'</div>':'')+(p.contactAddress?'<div class="center branch">'+esc(p.contactAddress)+'</div>':'')+'<div class="dash"></div><div class="title">'+esc(title)+'</div>'+receiptPairV644('Belge',docNo||'-',true)+receiptPairV644('Tarih',trDate(date||now()),false)+(party?receiptPairV644('Cari / Müşteri',party,false):'')+'<div class="dash"></div>'+body+'<div class="dash"></div><div class="note center">'+esc(footer||'Bilgi fişidir. Mali değeri olan belge yerine geçmez.')+'</div></div></body></html>';
   }
   async function sizeReceiptV647(html){
     var frame=document.createElement('iframe');
