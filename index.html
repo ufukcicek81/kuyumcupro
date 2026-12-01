@@ -11537,7 +11537,7 @@ function stockSummaryView(){
       try{var d=await waBridgeCallV7({action:'waStatus'});
         box.innerHTML=d.status==='bağlı'?'<b style="color:#1e8e3e">✓ WhatsApp bağlı</b> — '+esc(d.me||'')+' · bugün gönderilen: '+(d.sentToday||0)+' / '+(d.dailyLimit||'')
           :d.status==='qr'&&d.qr?'<b>Bildirim hattının telefonunda:</b> WhatsApp → Ayarlar → <b>Bağlı cihazlar</b> → <b>Cihaz bağla</b> → bu kodu okutun.<br><img id="waQrImg" alt="WhatsApp QR" src="'+esc(d.qr)+'" style="width:240px;height:240px;margin-top:8px;background:#fff;padding:6px;border-radius:8px">'
-          :'Durum: <b>'+esc(d.status||'?')+'</b>'+(d.message?' — '+esc(d.message):'')+(d.error?' — '+esc(d.error):'');
+          :'Durum: <b>'+esc(d.status||'?')+'</b>'+(d.message?' — '+esc(d.message):'')+(d.error?' — '+esc(d.error):'')+(d.code?' · kod '+esc(String(d.code)):'')+(d.tries?' · deneme '+esc(String(d.tries)):'')+(d.status==='bağlanıyor'&&Number(d.tries||0)>=3?'<br><small>Bağlantı kurulamıyor. Dükkân bilgisayarında <b>GUNCELLE.bat</b> ile köprüyü güncelleyin (sürüm 2.1 ve üstü). Düzelmezse <b>Bağlantıyı Kes</b> deyin; oturum sıfırlanır ve yeni QR kod gelir.</small>':'');
         if(d.status==='bağlı')clearInterval(waPollV7);}
       catch(e){box.innerHTML='<span class="negative">Köprüye ulaşılamadı: '+esc(String(e.message||e))+'</span><br>Köprü 1.2 ve üstü gerekir (GUNCELLE.bat); WhatsApp için WHATSAPP_KUR.bat bir kez çalıştırılmalı.';}};
     var startPoll=function(){clearInterval(waPollV7);refresh();waPollV7=setInterval(function(){if(!document.getElementById('waBridgeStatus'))return clearInterval(waPollV7);refresh();},3000);};
