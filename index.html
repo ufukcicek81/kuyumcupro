@@ -10825,7 +10825,7 @@ function stockSummaryView(){
     const qr={vkntckn:String(cfg.companyVkn||''),avkntckn:String(rc.vkn||rc.tckn||''),senaryo:earsiv?'EARSIVFATURA':'TEMELFATURA',tip,tarih:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,no:String(r.invoiceNo),ettn:String(r.uuid||''),parabirimi:'TRY',malhizmettoplam:net.toFixed(2)};
     Object.keys(vatGroups).forEach(k=>{if(vatGroups[k].vat>0){qr[`kdvmatrah(${k})`]=r2(vatGroups[k].base).toFixed(2);qr[`hesaplanankdv(${k})`]=r2(vatGroups[k].vat).toFixed(2);}});
     qr.vergidahil=total.toFixed(2);qr.odenecek=total.toFixed(2);
-    const qrUrl=await invoiceQrDataUrlV7(JSON.stringify(qr));
+    const qrUrl=await invoiceQrDataUrlV7(JSON.stringify(qr)),viewUrl=/^https?:\/\//i.test(String(r.pdfUrl||''))?await invoiceQrDataUrlV7(String(r.pdfUrl)):'';
     const line=(a,b)=>`<div class="rl"><span>${a}</span><span>${b}</span></div>`;
     const items=rows.map(x=>`<div class="it"><b>${esc(x.name)}</b><div class="rl"><span>${qty(x.qty)} ${esc(x.unit||'')} × ${m(x.unitPrice)}</span><span>${m(x.net)}</span></div><div class="sm">KDV %${qty(x.vatRate||0)}: ${m(x.vat)}${x.code?` · ${esc(x.code)}${x.reason?' '+esc(String(x.reason).slice(0,40)):''}`:''}${x.specialBase!=null&&x.kind==='special'?` · Özel matrah ${m(x.specialBase)}`:''}</div></div>`).join('');
     const html=`<!doctype html><html><head><meta charset="utf-8"><style>
@@ -10849,7 +10849,8 @@ function stockSummaryView(){
       ${Object.keys(vatGroups).filter(k=>vatGroups[k].vat>0).map(k=>line(`Hesaplanan KDV (%${k})`,m(vatGroups[k].vat))).join('')||line('Hesaplanan KDV',m(vat))}
       <div class="rl tot"><span>ÖDENECEK TUTAR</span><span>${m(total)}</span></div>
       <div class="hr"></div>
-      ${qrUrl?`<img class="qr" src="${qrUrl}">`:''}
+      ${qrUrl?`<div class="c sm"><b>GİB karekodu</b></div><img class="qr" src="${qrUrl}">`:''}
+      ${viewUrl?`<div class="hr"></div><div class="c sm"><b>Faturanızı telefonda açmak için</b><br>bu karekodu okutun</div><img class="qr" src="${viewUrl}">`:''}
       <div class="c"><b>İRSALİYE YERİNE GEÇER</b></div>
       <div class="c sm">${earsiv?(rc.email?'e-Arşiv izni kapsamında elektronik ortamda iletilmiştir.':'Gönderim şekli: KÂĞIT'):'Bu belge e-Fatura\'nın bilgi amaçlı çıktısıdır.'}</div>
       <div class="c sm">Karekod, GİB e-Belge karekod standardında fatura bilgilerini (VKN/TCKN, fatura no, ETTN, tutarlar) içerir.</div>
