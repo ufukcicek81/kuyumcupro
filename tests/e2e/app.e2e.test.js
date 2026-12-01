@@ -2053,7 +2053,7 @@ test('gönderilmiş e-Arşiv fatura fiş yazıcıdan (80 mm) basılır: fatura n
   await p.click('[data-invoice-receipt="INV-FIS"]');
   for (let i = 0; i < 60 && !(await p.evaluate(() => window.__printed.length)); i++) await p.waitForTimeout(250);
   const html = await p.evaluate(() => window.__printed.join(''));
-  for (const t of ['e-ARŞİV FATURA', 'ASL2026000000099', '11111111-2222-3333-4444-555555555555', 'MEHMET DEMİR', '10000000214', 'DENEME KUYUMCULUK', 'DÜZCE V.D.', 'ÖDENECEK TUTAR', '10.000,00 TL', 'e-Arşiv izni kapsamında']) assert.ok(html.includes(t), 'fişte olmalı: ' + t);
+  for (const t of ['e-ARŞİV FATURA', 'ASL2026000000099', '11111111-2222-3333-4444-555555555555', 'MEHMET DEMİR', '10000000214', 'DENEME KUYUMCULUK', 'DÜZCE V.D.', 'ÖDENECEK TUTAR', '10.000,00 TL', 'İRSALİYE YERİNE GEÇER', 'Gönderim şekli: KÂĞIT']) assert.ok(html.includes(t), 'fişte olmalı: ' + t);
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
