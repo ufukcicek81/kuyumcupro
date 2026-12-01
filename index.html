@@ -10805,8 +10805,8 @@ function stockSummaryView(){
      (satıcı, alıcı, fatura no, ETTN, tarih, mal/hizmet, KDV, toplamlar) ve GİB karekodu basılır. e-Fatura'nın asıl nüshası elektroniktir; fiş bilgi amaçlıdır. */
   /* Fatura fişinin logosu: Fiş Yazıcı ayarlarındaki logo; yoksa programın Asil Kuyumculuk logosu (logo.png) beyaz zeminli resme çevrilir. */
   async function invoiceReceiptLogoV7(){
-    try{const p=receiptPrinterV644();if(p&&p.logoData)return p.logoData;}catch(_){}
     if(printLogoDataV8)return printLogoDataV8;
+    try{const p=receiptPrinterV644();if(p&&p.logoData)return p.logoData;}catch(_){}
     if(invoiceReceiptLogoV7.cache!=null)return invoiceReceiptLogoV7.cache;
     try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src='./logo-fis.png';});
       const w=Math.min(320,img.width||320),h=Math.max(1,Math.round((img.height||320)*w/(img.width||320))),c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(img,0,0,w,h);
@@ -10822,7 +10822,7 @@ function stockSummaryView(){
   }
   function invoiceQrDataUrlV7(text){
     return new Promise(res=>{
-      const draw=()=>{try{const el=document.createElement('div');el.style.cssText='position:fixed;left:-9999px;top:0';document.body.appendChild(el);new window.QRCode(el,{text,width:220,height:220,correctLevel:window.QRCode.CorrectLevel.M});const c=el.querySelector('canvas');const url=c?c.toDataURL('image/png'):(el.querySelector('img')?.src||'');el.remove();res(url);}catch(_){res('');}};
+      const draw=()=>{try{const el=document.createElement('div');el.style.cssText='position:fixed;left:-9999px;top:0';document.body.appendChild(el);new window.QRCode(el,{text,width:456,height:456,correctLevel:window.QRCode.CorrectLevel.L});const c=el.querySelector('canvas');const url=c?c.toDataURL('image/png'):(el.querySelector('img')?.src||'');el.remove();res(url);}catch(_){res('');}};
       if(window.QRCode)return draw();
       const sc=document.createElement('script');sc.src=QRCODE_URL_V7;sc.onload=draw;sc.onerror=()=>{sc.remove();res('');};document.head.appendChild(sc);setTimeout(()=>res(''),8000);
     });
@@ -10849,7 +10849,7 @@ function stockSummaryView(){
       body{margin:0}.receipt{width:72mm;font-family:Arial,Helvetica,sans-serif;font-size:11.5px;color:#000;line-height:1.3}
       .c{text-align:center}.h{font-size:15px;font-weight:800}.t{font-size:14px;font-weight:800;border:2px solid #000;padding:3px;margin:6px 0}
       .rl{display:flex;justify-content:space-between;gap:6px}.sm{font-size:10.5px}.hr{border-top:1px dashed #000;margin:5px 0}.it{margin:3px 0}
-      .tot{font-size:14px;font-weight:800}.qr{display:block;margin:4px auto;width:30mm;height:30mm}.qr2{width:24mm;height:24mm}.br{word-break:break-all}
+      .tot{font-size:14px;font-weight:800}.qr{display:block;margin:4px auto;width:38mm;height:38mm;image-rendering:pixelated}.qr2{width:32mm;height:32mm}.br{word-break:break-all}
     </style></head><body><div class="receipt">
       ${logo?`<div class="c"><img src="${logo}" style="display:block;max-width:34mm;max-height:22mm;margin:0 auto 2mm"></div>`:''}
       <div class="c h">${esc(cfg.companyTitle||state.settings.companyName||'')}</div>
@@ -11190,7 +11190,7 @@ function stockSummaryView(){
     var printWidth=w>=80?70:46;
     var company=state.settings.companyName||'ASİL KUYUMCULUK',branch=state.settings.branch||'';
     var css='@page{size:'+w+'mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif}.receipt{width:'+printWidth+'mm;max-width:100%;padding:1.5mm 1mm;overflow-wrap:anywhere;font-size:11px;line-height:1.2}.center{text-align:center}.brand{font-size:14px;font-weight:900;letter-spacing:.3px}.branch{font-size:10px;margin-top:1px}.dash{border-top:1px dashed #000;margin:3px 0}.title{font-size:12px;font-weight:900;text-align:center;margin:3px 0}.rp{display:table;table-layout:fixed;width:100%;padding:1px 0;break-inside:avoid;page-break-inside:avoid}.rp>*{display:table-cell;vertical-align:top;white-space:normal;overflow-wrap:anywhere;word-wrap:break-word;word-break:break-word}.rp span:first-child{color:#222;font-size:10px;width:30%;padding-right:4px}.rp b,.rp span:last-child{text-align:left;width:70%}.rp span:first-child:after{content:":"}.items{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:4px}.items th,.items td{font-size:10px;padding:3px 1px;border-bottom:1px dotted #999;vertical-align:top}.items th{text-align:left}.items .num{text-align:right}.total{font-size:13px;font-weight:900}.note{font-size:9px;margin-top:3px}.sign{display:flex;justify-content:space-between;gap:12px;margin-top:12px}.sign div{width:48%;border-top:1px solid #000;padding-top:3px;text-align:center;font-size:9px}';
-    return '<!doctype html><html lang="tr"><head><meta charset="utf-8"><style>'+css+'</style></head><body><div class="receipt">'+((p.logoData||printLogoDataV8)?'<div class="center"><img alt="Logo" style="display:block;max-width:42mm;max-height:20mm;margin:0 auto 1mm" src="'+esc(p.logoData||printLogoDataV8)+'"></div>':'')+'<div class="center brand">'+esc(company)+'</div>'+(branch?'<div class="center branch">'+esc(branch)+'</div>':'')+(p.contactPhone?'<div class="center branch">Tel: '+esc(p.contactPhone)+'</div>':'')+(p.contactAddress?'<div class="center branch">'+esc(p.contactAddress)+'</div>':'')+'<div class="dash"></div><div class="title">'+esc(title)+'</div>'+receiptPairV644('Belge',docNo||'-',true)+receiptPairV644('Tarih',trDate(date||now()),false)+(party?receiptPairV644('Cari / Müşteri',party,false):'')+'<div class="dash"></div>'+body+'<div class="dash"></div><div class="note center">'+esc(footer||'Bilgi fişidir. Mali değeri olan belge yerine geçmez.')+'</div></div></body></html>';
+    return '<!doctype html><html lang="tr"><head><meta charset="utf-8"><style>'+css+'</style></head><body><div class="receipt">'+((printLogoDataV8||p.logoData)?'<div class="center"><img alt="Logo" style="display:block;max-width:42mm;max-height:20mm;margin:0 auto 1mm" src="'+esc(printLogoDataV8||p.logoData)+'"></div>':'')+'<div class="center brand">'+esc(company)+'</div>'+(branch?'<div class="center branch">'+esc(branch)+'</div>':'')+(p.contactPhone?'<div class="center branch">Tel: '+esc(p.contactPhone)+'</div>':'')+(p.contactAddress?'<div class="center branch">'+esc(p.contactAddress)+'</div>':'')+'<div class="dash"></div><div class="title">'+esc(title)+'</div>'+receiptPairV644('Belge',docNo||'-',true)+receiptPairV644('Tarih',trDate(date||now()),false)+(party?receiptPairV644('Cari / Müşteri',party,false):'')+'<div class="dash"></div>'+body+'<div class="dash"></div><div class="note center">'+esc(footer||'Bilgi fişidir. Mali değeri olan belge yerine geçmez.')+'</div></div></body></html>';
   }
   async function sizeReceiptV647(html){
     var frame=document.createElement('iframe');
