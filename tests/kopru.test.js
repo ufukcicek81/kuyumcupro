@@ -152,6 +152,35 @@ test('WhatsApp köprüsü: QR → bağlı → mesaj gönderir; WhatsApp olmayan 
   wa._reset();
 });
 
+test('WhatsApp köprüsü: güncel WhatsApp Web sürümüyle bağlanır; kopmada bekleyerek dener, 405 tekrarlanırsa oturum sıfırlanır, başka yerde açılınca hemen denemez', async () => {
+  const wa = k.wa; wa._reset();
+  const { EventEmitter } = require('events');
+  const logs = [], made = [];
+  let sock;
+  wa._setLib({
+    pino: () => ({}), QR: { toDataURL: async () => 'data:image/png;base64,AA' },
+    baileys: {
+      DisconnectReason: { loggedOut: 401, connectionReplaced: 440, restartRequired: 515, badSession: 500, forbidden: 403, multideviceMismatch: 411 },
+      fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 1099999999], isLatest: true }),
+      useMultiFileAuthState: async () => ({ state: {}, saveCreds: () => {} }),
+      default: (o) => { made.push(o); const ev = new EventEmitter(); sock = { ev, end: () => {}, user: { id: '905551112233@s.whatsapp.net' } }; return sock; }
+    }
+  });
+  wa.configure({ log: (m) => logs.push(m) });
+  await wa.start();
+  assert.deepEqual(made[0].version, [2, 3000, 1099999999], 'güncel sürüm verilmeli');
+  const close = (code) => sock.ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { message: 'x', output: { statusCode: code } } } });
+  close(428);
+  assert.equal(wa.info().status, 'bağlanıyor'); assert.equal(wa.info().code, 428);
+  assert.match(logs.at(-1), /3 sn sonra/);
+  close(440);
+  assert.equal(wa.info().status, 'hata'); assert.match(wa.info().error, /başka bir yerde/);
+  close(405); close(405);
+  assert.match(logs.at(-1), /oturum sıfırlandı|sn sonra/);
+  assert.ok(Number(wa.info().tries) >= 3);
+  wa._reset();
+});
+
 test('WhatsApp köprüsü: gelen mesajlar kaydedilir (gizli kimlikte gerçek numara), grup ve kendi mesajı alınmaz', () => {
   const wa = k.wa; wa._reset({ inbox: null, lid: null });
   wa._onIncoming({ key: { id: 'M1', remoteJid: '905321112233@s.whatsapp.net', fromMe: false }, message: { conversation: 'Onay' }, messageTimestamp: 1700000000 });

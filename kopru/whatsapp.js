@@ -21,6 +21,9 @@ let lastSendAt = 0;
 let daily = { day: '', count: 0 };
 let opts = { minIntervalMs: 4000, dailyLimit: 300, log: () => {} };
 let reconnectTimer = null;
+let failCount = 0;        // açılmadan art arda kopma sayısı (bekleme süresini uzatır)
+let lastCode = 0;
+let waVersion = null;     // { version, at }
 
 // Gelen mesajlar (müşterinin "ONAY" cevabı gibi) diske yazılır: program kapalıyken gelenler de sonra okunur.
 let inboxFile = path.join(__dirname, 'wa-gelen.json');
@@ -83,6 +86,24 @@ function configure(o = {}) {
   };
 }
 
+/* WhatsApp, eski WhatsApp Web sürümüyle gelen bağlantıyı reddeder (405): QR hiç gelmez, köprü sürekli "bağlanıyor" kalır.
+   Bu yüzden her başlangıçta güncel sürüm web.whatsapp.com'dan alınır (6 saat saklanır); alınamazsa kütüphanenin sürümü kullanılır. */
+async function latestVersion(baileys) {
+  if (waVersion && Date.now() - waVersion.at < 6 * 3600e3) return waVersion.version;
+  const f = baileys.fetchLatestWaWebVersion || baileys.fetchLatestBaileysVersion;
+  if (typeof f !== 'function') return undefined;
+  try {
+    const r = await Promise.race([f(), new Promise((_, rej) => setTimeout(() => rej(new Error('zaman aşımı')), 10000))]);
+    if (r && Array.isArray(r.version)) { waVersion = { version: r.version, at: Date.now() }; opts.log('WhatsApp Web sürümü: ' + r.version.join('.')); return r.version; }
+  } catch (e) { opts.log('WhatsApp Web sürümü alınamadı (' + (e.message || e) + '); kütüphane sürümü kullanılacak.'); }
+  return waVersion ? waVersion.version : undefined;
+}
+function wipeSession() { try { fs.rmSync(AUTH_DIR, { recursive: true, force: true }); } catch (_) {} }
+function scheduleReconnect(ms) {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => { start().catch(e => { status = 'hata'; lastError = String(e.message || e); }); }, ms);
+}
+
 function hasSession() { try { return fs.existsSync(path.join(AUTH_DIR, 'creds.json')); } catch (_) { return false; } }
 
 async function start() {
@@ -93,7 +114,9 @@ async function start() {
     const { useMultiFileAuthState, DisconnectReason, Browsers } = baileys;
     status = 'bağlanıyor'; lastError = '';
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    const version = await latestVersion(baileys);
     const s = makeWASocket({
+      ...(version ? { version } : {}),
       auth: state,
       logger: pino({ level: 'silent' }),
       browser: Browsers && Browsers.windows ? Browsers.windows('Asil Kuyumcu') : ['Asil Kuyumcu', 'Desktop', '1.0'],
@@ -110,24 +133,38 @@ async function start() {
         opts.log('WhatsApp: QR kod hazır — programdan okutun.');
       }
       if (u.connection === 'open') {
-        status = 'bağlı'; qrDataUrl = ''; lastError = '';
+        status = 'bağlı'; qrDataUrl = ''; lastError = ''; failCount = 0; lastCode = 0;
         me = String((s.user && s.user.id) || '').split(':')[0].split('@')[0];
         opts.log(`WhatsApp bağlandı: ${me}`);
       }
       if (u.connection === 'close') {
         const code = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output && u.lastDisconnect.error.output.statusCode;
         lastError = (u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.message) || '';
-        sock = null;
-        if (code === (DisconnectReason && DisconnectReason.loggedOut)) {
-          status = 'kapalı'; me = ''; qrDataUrl = '';
-          try { fs.rmSync(AUTH_DIR, { recursive: true, force: true }); } catch (_) {}
+        lastCode = Number(code || 0);
+        if (sock === s) sock = null;
+        try { s.end(undefined); } catch (_) {}
+        const R = DisconnectReason || {};
+        if (code === R.loggedOut) {
+          status = 'kapalı'; me = ''; qrDataUrl = ''; failCount = 0; wipeSession();
           opts.log('WhatsApp oturumu kapatıldı (telefondan çıkış). Yeniden bağlamak için QR okutun.');
-        } else {
-          status = 'bağlanıyor';
-          opts.log('WhatsApp bağlantısı koptu, yeniden bağlanıyor… ' + lastError);
-          clearTimeout(reconnectTimer);
-          reconnectTimer = setTimeout(() => { start().catch(e => { status = 'hata'; lastError = String(e.message || e); }); }, 4000);
+          return;
         }
+        if (code === R.connectionReplaced) {
+          // Aynı oturum başka yerde açıldı (ör. ikinci bir köprü penceresi): birbirini düşürmemek için hemen denemez.
+          status = 'hata'; lastError = 'WhatsApp bağlantısı başka bir yerde açıldı (ikinci köprü penceresi açık olabilir). 1 dakika sonra tekrar denenecek.';
+          opts.log(lastError); scheduleReconnect(60000); return;
+        }
+        if (code === R.restartRequired) { status = 'bağlanıyor'; opts.log('WhatsApp: QR okundu, bağlantı yenileniyor…'); scheduleReconnect(500); return; }
+        failCount++;
+        // Bozuk oturum / reddedilen sürüm: art arda açılamıyorsa oturum silinir ve yeni QR üretilir.
+        if (code === R.badSession || code === R.forbidden || code === R.multideviceMismatch || ((code === 405 || code === 401) && failCount >= 3) || (failCount >= 8 && ![408, 428, 503].includes(code))) {
+          if (hasSession()) { wipeSession(); opts.log(`WhatsApp oturumu açılamadı (kod ${code || '?'}); oturum sıfırlandı, yeni QR kod hazırlanıyor.`); }
+          if (code === 405 || failCount >= 8) waVersion = null;
+        }
+        const wait = Math.min(60000, 3000 * Math.pow(2, Math.min(failCount - 1, 5)));
+        status = 'bağlanıyor';
+        opts.log(`WhatsApp bağlantısı koptu (kod ${code || '?'}${lastError ? ': ' + lastError : ''}); ${Math.round(wait / 1000)} sn sonra yeniden denenecek.`);
+        scheduleReconnect(wait);
       }
     });
   })();
@@ -135,7 +172,7 @@ async function start() {
 }
 
 function info() {
-  return { status, qr: status === 'qr' ? qrDataUrl : '', me, error: lastError || undefined, sentToday: daily.day === today() ? daily.count : 0, dailyLimit: opts.dailyLimit };
+  return { status, qr: status === 'qr' ? qrDataUrl : '', me, error: lastError || undefined, code: lastCode || undefined, tries: failCount || undefined, sentToday: daily.day === today() ? daily.count : 0, dailyLimit: opts.dailyLimit };
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -176,13 +213,14 @@ function send(phone, text) {
 
 async function logout() {
   try { if (sock) await sock.logout(); } catch (_) {}
+  clearTimeout(reconnectTimer); failCount = 0; lastCode = 0;
   sock = null; status = 'kapalı'; me = ''; qrDataUrl = '';
-  try { fs.rmSync(AUTH_DIR, { recursive: true, force: true }); } catch (_) {}
+  wipeSession();
   return { ok: true };
 }
 
 // Testler için: sahte kütüphane / soket.
 function _setLib(l) { lib = l; }
-function _reset(files) { inboxList = null; lidMap = null; if (files !== undefined) { inboxFile = files && files.inbox; lidFile = files && files.lid; } sock = null; starting = null; status = 'kapalı'; qrDataUrl = ''; me = ''; lastError = ''; queue = Promise.resolve(); lastSendAt = 0; daily = { day: '', count: 0 }; }
+function _reset(files) { inboxList = null; lidMap = null; if (files !== undefined) { inboxFile = files && files.inbox; lidFile = files && files.lid; } clearTimeout(reconnectTimer); failCount = 0; lastCode = 0; waVersion = null; sock = null; starting = null; status = 'kapalı'; qrDataUrl = ''; me = ''; lastError = ''; queue = Promise.resolve(); lastSendAt = 0; daily = { day: '', count: 0 }; }
 
 module.exports = { configure, start, info, send, logout, hasSession, normPhone, inbox, _onIncoming: onIncoming, _setLib, _reset };
