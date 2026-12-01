@@ -10798,6 +10798,17 @@ function stockSummaryView(){
   }
   /* e-Arşiv / e-Fatura'nın 80 mm fiş yazıcı (Aclas) çıktısı. e-Arşiv faturanın kâğıt çıktısı her boyutta olabilir; zorunlu bilgiler
      (satıcı, alıcı, fatura no, ETTN, tarih, mal/hizmet, KDV, toplamlar) ve GİB karekodu basılır. e-Fatura'nın asıl nüshası elektroniktir; fiş bilgi amaçlıdır. */
+  /* Fatura fişinin logosu: Fiş Yazıcı ayarlarındaki logo; yoksa programın Asil Kuyumculuk logosu (logo.png) beyaz zeminli resme çevrilir. */
+  async function invoiceReceiptLogoV7(){
+    try{const p=receiptPrinterV644();if(p&&p.logoData)return p.logoData;}catch(_){}
+    if(invoiceReceiptLogoV7.cache!=null)return invoiceReceiptLogoV7.cache;
+    try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src='./logo.png';});
+      const w=Math.min(320,img.width||320),h=Math.max(1,Math.round((img.height||320)*w/(img.width||320))),c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(img,0,0,w,h);
+      /* Koyu zeminli logo termal kâğıtta kara blok olur: çoğu koyuysa renkler ters çevrilir (beyaz zemin, siyah çizgi). */
+      const d=g.getImageData(0,0,w,h),a=d.data;let sum=0;for(let i=0;i<a.length;i+=4)sum+=(a[i]*299+a[i+1]*587+a[i+2]*114)/1000;if(sum/(a.length/4)<128){for(let i=0;i<a.length;i+=4){a[i]=255-a[i];a[i+1]=255-a[i+1];a[i+2]=255-a[i+2];}g.putImageData(d,0,0);}
+      invoiceReceiptLogoV7.cache=c.toDataURL('image/png');}catch(_){invoiceReceiptLogoV7.cache='';}
+    return invoiceReceiptLogoV7.cache;
+  }
   function invoiceReceiptRowsV7(r){
     if(r.kind==='havale'){const h=havaleInvoiceRowsV7(r);return {rows:h.rows,total:Number(r.amount||0)};}
     const sale=state.sales.find(x=>x.id===r.saleId);if(!sale)return null;
@@ -10825,7 +10836,7 @@ function stockSummaryView(){
     const qr={vkntckn:String(cfg.companyVkn||''),avkntckn:String(rc.vkn||rc.tckn||''),senaryo:earsiv?'EARSIVFATURA':'TEMELFATURA',tip,tarih:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,no:String(r.invoiceNo),ettn:String(r.uuid||''),parabirimi:'TRY',malhizmettoplam:net.toFixed(2)};
     Object.keys(vatGroups).forEach(k=>{if(vatGroups[k].vat>0){qr[`kdvmatrah(${k})`]=r2(vatGroups[k].base).toFixed(2);qr[`hesaplanankdv(${k})`]=r2(vatGroups[k].vat).toFixed(2);}});
     qr.vergidahil=total.toFixed(2);qr.odenecek=total.toFixed(2);
-    const qrUrl=await invoiceQrDataUrlV7(JSON.stringify(qr));
+    const logo=await invoiceReceiptLogoV7(),qrUrl=await invoiceQrDataUrlV7(JSON.stringify(qr)),viewUrl=/^https?:\/\//i.test(String(r.pdfUrl||''))?await invoiceQrDataUrlV7(String(r.pdfUrl)):'';
     const line=(a,b)=>`<div class="rl"><span>${a}</span><span>${b}</span></div>`;
     const items=rows.map(x=>`<div class="it"><b>${esc(x.name)}</b><div class="rl"><span>${qty(x.qty)} ${esc(x.unit||'')} × ${m(x.unitPrice)}</span><span>${m(x.net)}</span></div><div class="sm">KDV %${qty(x.vatRate||0)}: ${m(x.vat)}${x.code?` · ${esc(x.code)}${x.reason?' '+esc(String(x.reason).slice(0,40)):''}`:''}${x.specialBase!=null&&x.kind==='special'?` · Özel matrah ${m(x.specialBase)}`:''}</div></div>`).join('');
     const html=`<!doctype html><html><head><meta charset="utf-8"><style>
@@ -10834,6 +10845,7 @@ function stockSummaryView(){
       .rl{display:flex;justify-content:space-between;gap:6px}.sm{font-size:10.5px}.hr{border-top:1px dashed #000;margin:5px 0}.it{margin:3px 0}
       .tot{font-size:14px;font-weight:800}.qr{display:block;margin:6px auto;width:40mm;height:40mm}.br{word-break:break-all}
     </style></head><body><div class="receipt">
+      ${logo?`<div class="c"><img src="${logo}" style="display:block;max-width:34mm;max-height:22mm;margin:0 auto 2mm"></div>`:''}
       <div class="c h">${esc(cfg.companyTitle||state.settings.companyName||'')}</div>
       ${cfg.companyAddress?`<div class="c sm">${esc(cfg.companyAddress)}</div>`:''}
       <div class="c sm">${cfg.taxOffice?esc(cfg.taxOffice)+' V.D. · ':''}${String(cfg.companyVkn||'').length===11?'TCKN':'VKN'}: ${esc(cfg.companyVkn||'')}</div>
@@ -10849,12 +10861,13 @@ function stockSummaryView(){
       ${Object.keys(vatGroups).filter(k=>vatGroups[k].vat>0).map(k=>line(`Hesaplanan KDV (%${k})`,m(vatGroups[k].vat))).join('')||line('Hesaplanan KDV',m(vat))}
       <div class="rl tot"><span>ÖDENECEK TUTAR</span><span>${m(total)}</span></div>
       <div class="hr"></div>
-      ${qrUrl?`<img class="qr" src="${qrUrl}">`:''}
+      ${qrUrl?`<div class="c sm"><b>GİB karekodu</b></div><img class="qr" src="${qrUrl}">`:''}
+      ${viewUrl?`<div class="hr"></div><div class="c sm"><b>Faturanızı telefonda açmak için</b><br>bu karekodu okutun</div><img class="qr" src="${viewUrl}">`:''}
       <div class="c"><b>İRSALİYE YERİNE GEÇER</b></div>
       <div class="c sm">${earsiv?(rc.email?'e-Arşiv izni kapsamında elektronik ortamda iletilmiştir.':'Gönderim şekli: KÂĞIT'):'Bu belge e-Fatura\'nın bilgi amaçlı çıktısıdır.'}</div>
       <div class="c sm">Karekod, GİB e-Belge karekod standardında fatura bilgilerini (VKN/TCKN, fatura no, ETTN, tutarlar) içerir.</div>
     </div></body></html>`;
-    if(typeof printReceiptHtmlV644==='function'){try{await printReceiptHtmlV644(html,typeTitle);r.receiptPrintedAt=now();save();return;}catch(e){console.warn(e);}}
+    if(typeof printReceiptHtmlV644==='function'){try{await printReceiptHtmlV644(html,typeTitle,1);r.receiptPrintedAt=now();save();return;}catch(e){console.warn(e);}}
     const w=window.open('','_blank');if(!w)return toast('Yazdırma penceresi açılamadı','err');w.document.write(html);w.document.close();setTimeout(()=>{w.focus();w.print();},400);
   }
   function printInvoiceDraftV7(id){
@@ -11267,8 +11280,8 @@ function stockSummaryView(){
     var d=g.getImageData(0,0,pxW,pxH),a=d.data;for(var i=0;i<a.length;i+=4){var v=(a[i]*299+a[i+1]*587+a[i+2]*114)/1000<170?0:255;a[i]=a[i+1]=a[i+2]=v;a[i+3]=255;}g.putImageData(d,0,0);
     return c;
   }
-  async function printReceiptHtmlV644(html,label){
-    var p=receiptPrinterV644(),copies=Math.max(1,Number(p.copies||1));
+  async function printReceiptHtmlV644(html,label,copiesOverride){
+    var p=receiptPrinterV644(),copies=Math.max(1,Number(copiesOverride||p.copies||1));
     var sized=await sizeReceiptV647(receiptMonoV7(html));html=sized.html;
     if(p.mode==='qz'){
       try{

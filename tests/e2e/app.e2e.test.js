@@ -738,7 +738,8 @@ test('bilanço Pusula düzeninde: kasa bir kez sayılır, hesap grubu değiştir
   const cari = { id: cariId };
   await p.fill(`[data-bg="${cari.id}"]`, 'personel');
   await p.click('#modalConfirm');
-  await p.waitForSelector('#balResult table');
+  // Bilanço yeniden çizilene kadar bekle (eski tablo hemen bulunuyordu; CI'da yarış oluyordu).
+  await p.waitForFunction(() => [...document.querySelectorAll('#balResult .bal-table-v7 tbody tr td:first-child')].some((td) => td.innerText.trim() === 'PERSONEL'), null, { timeout: 15000 }).catch(() => {});
   const groups = await p.$$eval('#balResult .bal-table-v7 tbody tr td:first-child', (tds) => tds.map((td) => td.innerText.trim()));
   assert.ok(groups.includes('PERSONEL'), 'PERSONEL grubu bilançoda görünmeli: ' + [...new Set(groups)]);
   await p.waitForTimeout(3000);
