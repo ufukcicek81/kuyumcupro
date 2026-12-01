@@ -10690,6 +10690,16 @@ function stockSummaryView(){
   }
   function invoiceTypeForRowsV7(b,rows){if(invoiceLayoutV7()==='SPLIT')return rows.some(x=>x.vatRate===0&&x.code)?'ISTISNA':'SATIS';return b.invoiceType;}
   function invoiceVatRateV7(){const p=(state.systemParameters||[]).find(x=>x.key==='vatRate');const v=Number(String(p?.value??'20').replace(',','.'));return Number.isFinite(v)&&v>=0?v:20;}
+  /* Ayar gösterimi: ziynette HAS / gram oranından çıkan küsuratlı değer (1,605 / 1,75 = 917,14) standart ayara yuvarlanır. */
+  function invoiceKaratTextV7(k){const v=Number(String(k??'').replace(',','.'));if(!Number.isFinite(v)||!v)return String(k||'');if(Number.isInteger(v))return String(v);const std=[999,995,916,875,750,585,375,333,925];const near=std.find(x=>Math.abs(x-v)<=3);return String(near||Math.round(v));}
+  /* Ziynet (adetli) satırında faturaya gram / ayar / has bilgisi yazılır: "CEYREK (1,75 gr · 22 ayar · 1,605 has)". Mal adı elle değiştirilirse o geçerlidir. */
+  function invoiceZiynetNameV7(l,has){
+    if(!/^AD/i.test(String(l.unit||''))||!(has>0))return '';
+    const q=Number(l.displayAmount??l.qty??1)||1,g=Number(l.weight||0)||Number(l.zGram||0)*q,k=Number(invoiceKaratTextV7(l.karat))||0;
+    const ayar=k===916?'22 ayar':k>=995?'24 ayar':k===585?'14 ayar':k===750?'18 ayar':k?k+' milyem':'';
+    const fmt=v=>Number(v).toLocaleString('tr-TR',{maximumFractionDigits:3});
+    return `${l.name||''} (${[g>0?fmt(g)+' gr':'',ayar,fmt(has)+' has'].filter(Boolean).join(' · ')})`;
+  }
   function invoiceLineHasV7(l){if(Number(l.hasWeight)>0)return Number(l.hasWeight);if(l.stockId){const s=state.stocks.find(x=>x.id===l.stockId);if(s)return stockHas(s);}return calcHas(Number(l.weight||l.qty||0),l.karat);}
   /* Gümüş (808 özel matrah): matrah = satış − gümüş bedeli. Gümüş bedeli = gram × gümüş gram fiyatı
      (Fatura > Entegrasyon Ayarları; boşsa fiyat listesindeki gümüş alış fiyatı). Fiyat yoksa 0 kalır ve taslakta uyarılır. */
@@ -10709,7 +10719,8 @@ function stockSummaryView(){
       if(type==='OZELMATRAH'||split){gold=r2(Math.max(0,Math.min(total,ov!=null&&Number.isFinite(ov)?ov:autoGold)));labourGross=r2(Math.max(0,total-gold));vat=r2(labourGross*rate/(100+rate));}
       else if(type==='ISTISNA'){gold=total;}
       else{labourGross=total;vat=r2(total*rate/(100+rate));}
-      return {i,code:l.code||'',name:(names&&names[i])||l.name||'',origName:l.name||'',silver,silverNoRate:silver&&!silverRate,qty:Number(l.displayAmount??l.qty??1),unit:l.unit||'',karat:l.karat||'',has,total,autoGold,gold,edited:(type==='OZELMATRAH'||split)&&ov!=null,labourGross,labourNet:r2(labourGross-vat),vat,rate:type==='ISTISNA'&&!split?0:rate,split,taxType:type,taxCode:tc.code==='SATIS'?'':tc.code,taxCodeKey:tc.code,taxName:tc.name,taxLaw:tc.law||'',codeEdited:!!(lineTax&&lineTax[i]!=null&&lineTax[i]!==autoCode)};});
+      const ziyName=invoiceZiynetNameV7(l,has),karatTxt=invoiceKaratTextV7(l.karat);
+      return {i,code:l.code||'',name:(names&&names[i])||ziyName||l.name||'',origName:ziyName||l.name||'',silver,silverNoRate:silver&&!silverRate,qty:Number(l.displayAmount??l.qty??1),unit:l.unit||'',karat:karatTxt,has,total,autoGold,gold,edited:(type==='OZELMATRAH'||split)&&ov!=null,labourGross,labourNet:r2(labourGross-vat),vat,rate:type==='ISTISNA'&&!split?0:rate,split,taxType:type,taxCode:tc.code==='SATIS'?'':tc.code,taxCodeKey:tc.code,taxName:tc.name,taxLaw:tc.law||'',codeEdited:!!(lineTax&&lineTax[i]!=null&&lineTax[i]!==autoCode)};});
     const sum=k=>r2(rows.reduce((n,x)=>n+x[k],0)),types=[...new Set(rows.map(x=>x.taxType))];
     return {rows,rate,hasRate,factor,invoiceType:types.length===1?types[0]:(types.length?'KARMA':'SATIS'),gold:sum('gold'),labourGross:sum('labourGross'),labourNet:sum('labourNet'),vat:sum('vat'),total:sum('total')};
   }
