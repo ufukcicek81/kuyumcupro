@@ -2036,6 +2036,28 @@ test('gelen havale aynı tutarlı döviz satışıyla eşleşse de Gelen Havalel
   await p.context().close();
 });
 
+test('gönderilmiş e-Arşiv fatura fiş yazıcıdan (80 mm) basılır: fatura no, ETTN, alıcı, KDV ve toplam fişte', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st = fb.db.state, now = new Date().toISOString();
+  st.invoiceSettings = Object.assign({}, st.invoiceSettings, { companyVkn: '10000000146', companyTitle: 'DENEME KUYUMCULUK', taxOffice: 'DÜZCE', companyAddress: 'Deneme Cad. No:1' });
+  st.invoiceRecords = [{ id: 'INV-FIS', kind: 'havale', period: st.activePeriod, date: now, saleDate: now, saleDocNo: 'HAVALE', customerName: 'MEHMET DEMİR', amount: 10000, currency: 'TL', documentType: 'AUTO', status: 'Gönderildi', invoiceNo: 'ASL2026000000099', uuid: '11111111-2222-3333-4444-555555555555', sentDocumentType: 'EARSIV', sentAt: now, manual: { karat: '22', gram: '', goldAmount: 9800, receiver: { name: 'MEHMET DEMİR', tckn: '10000000214' } } }, ...(st.invoiceRecords || [])];
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { window.__printed = []; window.open = () => ({ document: { open() {}, write(h) { window.__printed.push(h); }, close() {} }, focus() {}, print() {} }); });
+  await p.evaluate(() => document.querySelector('[data-go="invoices"],[data-route="invoices"]').click());
+  await p.waitForTimeout(400);
+  await p.evaluate(() => document.querySelector('[data-invoice-view="records"]').click());
+  await p.waitForSelector('[data-invoice-receipt="INV-FIS"]');
+  await p.click('[data-invoice-receipt="INV-FIS"]');
+  for (let i = 0; i < 60 && !(await p.evaluate(() => window.__printed.length)); i++) await p.waitForTimeout(250);
+  const html = await p.evaluate(() => window.__printed.join(''));
+  for (const t of ['e-ARŞİV FATURA', 'ASL2026000000099', '11111111-2222-3333-4444-555555555555', 'MEHMET DEMİR', '10000000214', 'DENEME KUYUMCULUK', 'DÜZCE V.D.', 'ÖDENECEK TUTAR', '10.000,00 TL', 'e-Arşiv izni kapsamında']) assert.ok(html.includes(t), 'fişte olmalı: ' + t);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('gider pusulası: hurda alışından düzenlenir, numara sırayla gider, iptal numarayı boşaltmaz', async () => {
   const fb = createFakeFirebase();
   let p = await newDevice(browser, appUrl, fb);
