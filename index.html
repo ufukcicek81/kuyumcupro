@@ -10850,8 +10850,9 @@ function stockSummaryView(){
       <div class="rl tot"><span>ÖDENECEK TUTAR</span><span>${m(total)}</span></div>
       <div class="hr"></div>
       ${qrUrl?`<img class="qr" src="${qrUrl}">`:''}
-      <div class="c sm">${earsiv?'e-Arşiv izni kapsamında elektronik ortamda iletilmiştir.':'Bu belge e-Fatura\'nın bilgi amaçlı çıktısıdır.'}</div>
-      <div class="c sm">Faturayı görüntülemek için karekodu okutabilirsiniz.</div>
+      <div class="c"><b>İRSALİYE YERİNE GEÇER</b></div>
+      <div class="c sm">${earsiv?(rc.email?'e-Arşiv izni kapsamında elektronik ortamda iletilmiştir.':'Gönderim şekli: KÂĞIT'):'Bu belge e-Fatura\'nın bilgi amaçlı çıktısıdır.'}</div>
+      <div class="c sm">Karekod, GİB e-Belge karekod standardında fatura bilgilerini (VKN/TCKN, fatura no, ETTN, tutarlar) içerir.</div>
     </div></body></html>`;
     if(typeof printReceiptHtmlV644==='function'){try{await printReceiptHtmlV644(html,typeTitle);r.receiptPrintedAt=now();save();return;}catch(e){console.warn(e);}}
     const w=window.open('','_blank');if(!w)return toast('Yazdırma penceresi açılamadı','err');w.document.write(html);w.document.close();setTimeout(()=>{w.focus();w.print();},400);
