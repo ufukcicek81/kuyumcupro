@@ -3111,6 +3111,46 @@ test('cari OG özel ürün alış: mal tanımı, adet × birim fiyat = tutar; ka
   await p.context().close();
 });
 
+test('özel ürün: OG açık özel stoğa girer, barkodlu kart açık stoktan 1 adet ve ortalama maliyet düşer', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st0 = fb.db.state;
+  st0.customers = [...(st0.customers || []), { id: 'C-TSB', name: 'DENEME TESBİHÇİ', type: 'Toptancı', balances: {} }];
+  delete st0.specialLotV8; if (st0.meta) delete st0.meta.pusulaSpecialLotV7;
+  fb.db.state = st0; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { window.open = () => ({ document: { open() {}, write() {}, close() {} }, focus() {}, print() {} }); });
+  await p.evaluate(() => document.querySelector('[data-route="customers"],[data-go="customers"]').click());
+  await p.waitForTimeout(400);
+  await p.evaluate(() => document.querySelector('[data-cari-move="C-TSB"]').click());
+  await p.waitForSelector('#cmType');
+  await p.selectOption('#cmType', 'OG'); await p.waitForTimeout(200);
+  await p.selectOption('#cmUnit', 'TL');
+  await p.fill('#cmSpName', 'TESBİH'); await p.fill('#cmSpQty', '3'); await p.fill('#cmSpPrice', '1000');
+  await p.click('#modalConfirm'); await p.waitForSelector('#cariSummarySave'); await p.click('#cariSummarySave');
+  for (let i = 0; i < 60 && !((fb.db.state.specialLotV8 || {}).qty >= 3); i++) await p.waitForTimeout(250);
+  assert.deepEqual([fb.db.state.specialLotV8.qty, fb.db.state.specialLotV8.cost, fb.db.state.specialLotV8.currency], [3, 3000, 'TL']);
+  await p.evaluate(() => document.querySelector('[data-route="operations"],[data-go="operations"]').click());
+  await p.waitForSelector('#v5Special');
+  assert.match(await p.innerText('#v5Special'), /Açıkta 3 adet/);
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.getElementById('v5Special').click(); });
+  await p.waitForSelector('#spFromLot');
+  assert.equal(await p.inputValue('#spCost'), '1000');
+  assert.equal(await p.inputValue('#spSale'), '2000');
+  await p.selectOption('#spType', 'Tesbih'); await p.fill('#spMamul', 'ateş kehribar'); await p.selectOption('#spFirm', 'DENEME TESBİHÇİ');
+  await p.fill('#spName', 'ATEŞ KEHRİBAR TESBİH');
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 60 && !((fb.db.state.specialLotV8 || {}).qty === 2); i++) await p.waitForTimeout(250);
+  const st = fb.db.state;
+  assert.deepEqual([st.specialLotV8.qty, st.specialLotV8.cost], [2, 2000]);
+  const stock = st.stocks.find((x) => x.name === 'ATEŞ KEHRİBAR TESBİH');
+  assert.ok(stock && stock.barcode, 'barkodlu stok oluşmalı');
+  assert.equal(stock.supplier, 'DENEME TESBİHÇİ'); assert.equal(stock.mamulType, 'ateş kehribar');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 × 916 = 4,809 HAS); sabit 1605 aynen çalışır', async () => {
   const fb = createFakeFirebase();
   const run = async (milyem) => {
