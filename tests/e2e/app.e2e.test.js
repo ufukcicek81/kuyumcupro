@@ -3129,8 +3129,7 @@ test('özel ürün: OG açık özel stoğa girer, barkodlu kart açık stoktan 1
   await p.selectOption('#cmUnit', 'TL');
   await p.fill('#cmSpName', 'TESBİH'); await p.fill('#cmSpQty', '3'); await p.fill('#cmSpPrice', '1000');
   await p.click('#modalConfirm'); await p.waitForSelector('#cariSummarySave'); await p.click('#cariSummarySave');
-  for (let i = 0; i < 60 && !((fb.db.state.specialLotV8 || {}).qty >= 3); i++) await p.waitForTimeout(250);
-  assert.deepEqual([fb.db.state.specialLotV8.qty, fb.db.state.specialLotV8.cost, fb.db.state.specialLotV8.currency], [3, 3000, 'TL']);
+  for (let i = 0; i < 60 && !(fb.db.state.customerMoves || []).some((m) => m.code === 'OG'); i++) await p.waitForTimeout(250);
   await p.evaluate(() => document.querySelector('[data-route="operations"],[data-go="operations"]').click());
   await p.waitForSelector('#v5Special');
   assert.match(await p.innerText('#v5Special'), /Açıkta 3 adet/);
@@ -3141,12 +3140,31 @@ test('özel ürün: OG açık özel stoğa girer, barkodlu kart açık stoktan 1
   await p.selectOption('#spType', 'Tesbih'); await p.fill('#spMamul', 'ateş kehribar'); await p.selectOption('#spFirm', 'DENEME TESBİHÇİ');
   await p.fill('#spName', 'ATEŞ KEHRİBAR TESBİH');
   await p.click('#modalConfirm');
-  for (let i = 0; i < 60 && !((fb.db.state.specialLotV8 || {}).qty === 2); i++) await p.waitForTimeout(250);
+  for (let i = 0; i < 60 && !(fb.db.state.stocks || []).some((x) => x.name === 'ATEŞ KEHRİBAR TESBİH'); i++) await p.waitForTimeout(250);
   const st = fb.db.state;
-  assert.deepEqual([st.specialLotV8.qty, st.specialLotV8.cost], [2, 2000]);
+  await p.evaluate(() => document.querySelector('[data-route="operations"],[data-go="operations"]').click());
+  await p.waitForSelector('#v5Special');
+  assert.match(await p.innerText('#v5Special'), /Açıkta 2 adet/, 'barkodlamadan sonra açık stok 2 adet');
   const stock = st.stocks.find((x) => x.name === 'ATEŞ KEHRİBAR TESBİH');
   assert.ok(stock && stock.barcode, 'barkodlu stok oluşmalı');
   assert.equal(stock.supplier, 'DENEME TESBİHÇİ'); assert.equal(stock.mamulType, 'ateş kehribar');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('özel ürün: güncellemeden önce girilmiş OG kaydı da açık stokta sayılır (silip yeniden girmeye gerek yok)', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st0 = fb.db.state, now = new Date().toISOString();
+  st0.customers = [...(st0.customers || []), { id: 'C-ESK', name: 'ESKİ TOPTANCI', type: 'Toptancı', balances: {} }];
+  st0.customerMoves = [{ id: 'CM-ESK', customerId: 'C-ESK', period: st0.activePeriod, date: now, code: 'OG', type: 'OG - ÖZEL ÜRÜN ALIŞ', unit: 'TL', debit: 0, credit: 5000, sourceUnit: 'TL', sourceAmount: 5000, specialItem: { name: 'TESBİH', qty: 5, unitPrice: 1000, currency: 'TL' } }, ...(st0.customerMoves || [])];
+  if (st0.meta) delete st0.meta.pusulaSpecialLotV7;
+  fb.db.state = st0; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => document.querySelector('[data-route="operations"],[data-go="operations"]').click());
+  await p.waitForSelector('#v5Special');
+  assert.match(await p.innerText('#v5Special'), /Açıkta 5 adet/);
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
