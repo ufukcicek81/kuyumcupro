@@ -3079,6 +3079,38 @@ test('cari çıkan iade: adetli üründe Pusula gibi adet başı sabit milyem (1
   await p.context().close();
 });
 
+test('cari OG özel ürün alış: mal tanımı, adet × birim fiyat = tutar; karşılık alanları yalnız işaretlenince görünür', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  await p.evaluate(() => document.querySelector('[data-route="customers"],[data-go="customers"]').click());
+  await p.waitForTimeout(400);
+  await p.evaluate(() => document.querySelector('[data-cari-move]').click());
+  await p.waitForSelector('#cmType');
+  await p.selectOption('#cmType', 'OG'); await p.waitForTimeout(200);
+  assert.ok(await p.isVisible('#cmSpName'), 'mal tanımı görünmeli');
+  assert.ok(!(await p.isVisible('#cmCounterUnit')), 'karşılık alanı işaretsizken gizli olmalı');
+  await p.selectOption('#cmUnit', 'USD');
+  await p.fill('#cmSpName', 'TESBİH'); await p.fill('#cmSpQty', '3'); await p.fill('#cmSpPrice', '25');
+  await p.waitForTimeout(150);
+  assert.equal(await p.inputValue('#cmAmount'), '75');
+  await p.check('#cmCounterEnabled'); await p.waitForTimeout(150);
+  assert.ok(await p.isVisible('#cmCounterUnit'), 'işaretlenince karşılık alanı açılmalı');
+  await p.uncheck('#cmCounterEnabled'); await p.waitForTimeout(150);
+  await p.click('#modalConfirm');
+  await p.waitForSelector('#cariSummarySave');
+  await p.click('#cariSummarySave');
+  const find = () => (fb.db.state.customerMoves || []).find((m) => m.code === 'OG');
+  for (let i = 0; i < 60 && !find(); i++) await p.waitForTimeout(250);
+  const m = find();
+  assert.ok(m, 'OG hareketi kaydedilmeli');
+  assert.equal(m.unit, 'USD'); assert.equal(Number(m.credit), 75);
+  assert.deepEqual(m.specialItem, { name: 'TESBİH', qty: 3, unitPrice: 25, currency: 'USD' });
+  assert.match(m.description, /TESBİH · 3 ADET × 25 USD/);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 × 916 = 4,809 HAS); sabit 1605 aynen çalışır', async () => {
   const fb = createFakeFirebase();
   const run = async (milyem) => {
