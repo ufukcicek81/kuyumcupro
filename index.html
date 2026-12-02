@@ -8227,13 +8227,18 @@ function stockSummaryView(){
       <div class="labelled"><label>Tarih</label><input id="cmDate" class="input" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
       <div class="labelled" id="cmUnitWrap"><label id="cmUnitLabel">Birim</label><select id="cmUnit" class="select"><option>HAS</option><option>TL</option><option>GR</option><option>ADET</option><option>CT</option><option>USD</option><option>EUR</option><option>GBP</option><option>CHF</option></select></div>
       <div class="labelled span-2" id="cmAmountWrap"><label id="cmAmountLabel">Miktar / Tutar</label><input id="cmAmount" type="text" inputmode="decimal" autocomplete="off" class="input" value="0"></div>
+      <div class="span-4" id="cmSpecialWrap" style="display:none"><div class="form-grid">
+        <div class="labelled span-2"><label>Mal Tanımı</label><input id="cmSpName" class="input" value="ÖZEL ÜRÜN KARTI" autocomplete="off"></div>
+        <div class="labelled"><label>Adet</label><input id="cmSpQty" class="input" type="text" inputmode="decimal" autocomplete="off" value="1"></div>
+        <div class="labelled"><label>Birim Fiyat</label><input id="cmSpPrice" class="input" type="text" inputmode="decimal" autocomplete="off" value="0"></div>
+      </div></div>
       <div class="labelled span-2" id="cmSourceRateWrap" style="display:none"><label>Kur / B.Fiyat</label><input id="cmSourceRate" type="text" inputmode="decimal" autocomplete="off" class="input" value="1"></div>
       <div class="labelled span-2" id="cmSideWrap"><label id="cmSideLabel">Hareket Etkisi</label><select id="cmSide" class="select"><option value="debit">BORÇ</option><option value="credit">ALACAK</option></select></div>
       <div class="span-4" id="cmCounterWrap" style="display:none"><div class="form-grid">
         <div class="labelled span-4"><label style="display:flex;align-items:center;gap:8px"><input id="cmCounterEnabled" type="checkbox"> Karşılığı cari hesaba farklı birimle işle</label></div>
-        <div class="labelled span-2"><label>Karşılığı</label><select id="cmCounterUnit" class="select"><option>HAS</option><option>TL</option><option>USD</option><option>EUR</option><option>GBP</option><option>CHF</option></select></div>
-        <div class="labelled"><label>Karşı Tutar</label><input id="cmCounterAmount" class="input" type="text" inputmode="decimal" readonly></div>
-        <div class="labelled"><label>Karşı Kur</label><input id="cmCounterRate" class="input" type="text" inputmode="decimal" autocomplete="off"></div>
+        <div class="labelled span-2 cm-ctr"><label>Karşılığı</label><select id="cmCounterUnit" class="select"><option>HAS</option><option>TL</option><option>USD</option><option>EUR</option><option>GBP</option><option>CHF</option></select></div>
+ <div class="labelled cm-ctr"><label>Karşı Tutar</label><input id="cmCounterAmount" class="input" type="text" inputmode="decimal" readonly></div>
+ <div class="labelled cm-ctr"><label>Karşı Kur</label><input id="cmCounterRate" class="input" type="text" inputmode="decimal" autocomplete="off"></div>
       </div></div>
       <div class="span-4" id="cmGoldWrap" style="display:none"><div class="form-grid">
         <div class="labelled span-2"><label>Mal Tanımı</label><select id="cmGoldCard" class="select"></select></div>
@@ -8322,8 +8327,12 @@ function stockSummaryView(){
       const dateInput=document.getElementById('cmDate').value; const date=dateWithCurrentClock(dateInput);
       const userDesc=document.getElementById('cmDesc').value.trim();
       const conversionText=counterEnabled?`${qty(sourceAmount)} ${sourceUnit} × ${Number(sourceRate).toFixed(6)} → ${qty(postingAmount)} ${postingUnit} @ ${Number(counterRate).toFixed(6)}`:'';
-      const desc=[conversionText,userDesc].filter(Boolean).join(' · ');
-      const move={id:uid('CM'),customerId:id,period:state.activePeriod,date,code,type:cariMoveLabel(def||{code,name:code}),unit:postingUnit,debit,credit,description:desc,userDescription:userDesc,user:session.name,sourceType:'cariManual',sourceDocNo:nextCariDocNo(code),sourceUnit,sourceAmount,sourceRate,counterEnabled,counterUnit:postingUnit,counterAmount:postingAmount,counterRate};
+      const spOn=code==='OG'||code==='OC',spN=v=>parseTrNumber(v),spName=spOn?String(document.getElementById('cmSpName')?.value||'').trim()||'ÖZEL ÜRÜN KARTI':'',spQty=spOn?spN(document.getElementById('cmSpQty')?.value):0,spPrice=spOn?spN(document.getElementById('cmSpPrice')?.value):0;
+      if(spOn&&!(spQty>0)){rollbackEdit('Adet girin');return;}
+      if(spOn&&!(spPrice>0)){rollbackEdit('Birim fiyat girin');return;}
+      const specialText=spOn?`${spName} · ${qty(spQty)} ADET × ${qty(spPrice)} ${sourceUnit}`:'';
+      const desc=[specialText,conversionText,userDesc].filter(Boolean).join(' · ');
+      const move={id:uid('CM'),customerId:id,period:state.activePeriod,date,code,...(spOn?{specialItem:{name:spName,qty:spQty,unitPrice:spPrice,currency:sourceUnit}}:{}),type:cariMoveLabel(def||{code,name:code}),unit:postingUnit,debit,credit,description:desc,userDescription:userDesc,user:session.name,sourceType:'cariManual',sourceDocNo:nextCariDocNo(code),sourceUnit,sourceAmount,sourceRate,counterEnabled,counterUnit:postingUnit,counterAmount:postingAmount,counterRate};
       if(cariMoveNeedsFinance(def)){
         const accountKey=document.getElementById('cmFinanceAccount')?.value||'';
         if(!accountKey){rollbackEdit('Bağlı kasa / banka hesabını seçin');return;}
@@ -8443,6 +8452,7 @@ function stockSummaryView(){
       const cu=counterUnitEl.value;
       if(document.activeElement!==counterRateEl)counterRateEl.value=Number(cariRateForUnit(cu,ctrMode)||0).toFixed(cu==='TL'?2:6);
       const enabled=counterEnabledEl.checked;
+      document.querySelectorAll('#cmCounterWrap .cm-ctr').forEach(el=>{el.style.display=enabled?'':'none';});sourceRateWrap.style.display=enabled?'':'none';
       counterUnitEl.disabled=!enabled;counterRateEl.disabled=!enabled;counterAmountEl.readOnly=!enabled;
       const converted=enabled?cariConvertedAmount(Number(amountEl.value||0),Number(sourceRateEl.value||0),Number(counterRateEl.value||0)):Number(amountEl.value||0);
       counterAmountEl.value=converted?converted.toFixed(3):'0.000';
@@ -8459,9 +8469,12 @@ function stockSummaryView(){
       const conversionMode=cariMoveUsesConversion(def,c); sourceRateWrap.style.display=conversionMode?'':'none'; counterWrap.style.display=conversionMode?'block':'none'; unitLabel.textContent=conversionMode?'Cins':'Birim';amountLabel.textContent=conversionMode?'Tutar':'Miktar / Tutar';
       if(conversionMode){
         if(def.code==='CV'){counterEnabledEl.checked=true;counterEnabledEl.disabled=true;}
-        else {counterEnabledEl.disabled=false;counterEnabledEl.checked=(c.type==='Toptancı');}
+        else {counterEnabledEl.disabled=false;counterEnabledEl.checked=false;}
         counterUnitEl.value='HAS';
       }else{counterEnabledEl.checked=false;counterEnabledEl.disabled=false;}
+      const specialMode=def.code==='OG'||def.code==='OC',spWrap=document.getElementById('cmSpecialWrap');
+      if(spWrap)spWrap.style.display=specialMode?'block':'none';
+      if(specialMode){amountEl.readOnly=true;amountLabel.textContent='Tutar (Adet × Birim Fiyat)';unitLabel.textContent='Birim Fiyat Cinsi';cariSpecialCalcV8();}else amountEl.readOnly=false;
       const linkedFinance=cariMoveNeedsFinance(def); finWrap.style.display=linkedFinance?'':'none';
       if(linkedFinance && c.type==='Banka'){const b=linkedBankForCari(c);if(b){unitEl.value=String(b.currency||'TL').toUpperCase();unitEl.disabled=true;}document.querySelector('#cmFinanceWrap label').textContent=def.code==='NT'?'Hedef Nakit Kasa':'Kaynak Nakit Kasa';fillFinance();}
       else if(linkedFinance){document.querySelector('#cmFinanceWrap label').textContent='Karşı Hesap / Kasa';fillFinance();}
@@ -8483,6 +8496,8 @@ function stockSummaryView(){
     };
     typeEl.addEventListener('change',sync);
     unitEl.addEventListener('change',()=>{syncCounter();if(cariMoveNeedsFinance(CARI_MOVE_TYPES.find(x=>x.code===typeEl.value)))fillFinance();});
+    function cariSpecialCalcV8(){const n=v=>parseTrNumber(v),q=n(document.getElementById('cmSpQty')?.value),pr=n(document.getElementById('cmSpPrice')?.value);amountEl.value=q&&pr?String(Math.round(q*pr*100)/100):'0';}
+    ['cmSpQty','cmSpPrice'].forEach(k=>document.getElementById(k)?.addEventListener('input',()=>{cariSpecialCalcV8();syncCounter();}));
     amountEl.addEventListener('input',syncCounter);sideEl.addEventListener('change',syncCounter);sourceRateEl.addEventListener('input',syncCounter);counterEnabledEl.addEventListener('change',syncCounter);counterUnitEl.addEventListener('change',syncCounter);counterRateEl.addEventListener('input',syncCounter);counterAmountEl.addEventListener('input',()=>{const ca=Number(counterAmountEl.value||0),a=Number(amountEl.value||0),sr=Number(sourceRateEl.value||0);if(ca>0&&a>0&&sr>0)counterRateEl.value=(a*sr/ca).toFixed(6);});
     goldCard?.addEventListener('change',()=>syncGoldCalc(true,true));goldAmount?.addEventListener('input',()=>syncGoldCalc(false,false));goldCount?.addEventListener('input',()=>syncGoldCalc(false,false));goldMilyem?.addEventListener('input',()=>syncGoldCalc(false,false));goldWorkMode?.addEventListener('change',()=>syncGoldCalc(false,false));goldWorkValue?.addEventListener('input',()=>syncGoldCalc(false,false));
     returnStock?.addEventListener('change',()=>syncReturnCalc(true,true));returnCount?.addEventListener('input',()=>syncReturnCalc(false,false));returnGram?.addEventListener('input',()=>syncReturnCalc(false,false));returnMilyem?.addEventListener('input',()=>syncReturnCalc(false,false));
@@ -8501,6 +8516,7 @@ function stockSummaryView(){
           document.getElementById('cmDate').value=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
         }
         document.getElementById('cmDesc').value=editingMove.userDescription||(editingMove.code==='AC'?editingMove.description||'':'');
+        if(editingMove.specialItem){const si=editingMove.specialItem;if(document.getElementById('cmSpName'))document.getElementById('cmSpName').value=si.name||'';if(document.getElementById('cmSpQty'))document.getElementById('cmSpQty').value=String(si.qty||1);if(document.getElementById('cmSpPrice'))document.getElementById('cmSpPrice').value=String(si.unitPrice||0);if(si.currency)unitEl.value=si.currency;cariSpecialCalcV8();syncCounter();}
         if(cariMoveIsGold(def)){
           const imp=editingMove.goldImpact||{};
           if(imp.cardId&&[...goldCard.options].some(o=>o.value===imp.cardId))goldCard.value=imp.cardId;
