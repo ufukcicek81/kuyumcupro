@@ -3136,7 +3136,7 @@ test('özel ürün: OG açık özel stoğa girer, barkodlu kart açık stoktan 1
   await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.getElementById('v5Special').click(); });
   await p.waitForSelector('#spFromLot');
   assert.equal(await p.inputValue('#spCost'), '1000');
-  assert.match(await p.evaluate(() => document.querySelector('#modalRoot details')?.innerText || ''), /OG · DENEME TESBİHÇİ · TESBİH/);
+  assert.match(await p.evaluate(() => document.querySelector('#modalRoot details')?.textContent || ''), /OG · DENEME TESBİHÇİ · TESBİH/);
   assert.equal(await p.inputValue('#spSale'), '2000');
   await p.selectOption('#spType', 'Tesbih'); await p.fill('#spMamul', 'ateş kehribar'); await p.selectOption('#spFirm', 'DENEME TESBİHÇİ');
   await p.fill('#spName', 'ATEŞ KEHRİBAR TESBİH');
