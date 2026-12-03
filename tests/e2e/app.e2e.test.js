@@ -3197,6 +3197,30 @@ test('özel ürün: Pusula başlangıcı açık stok hesabından çıkarılır /
   await p.context().close();
 });
 
+test('özel ürün: seri barkod — 3 adet istenince son koddan devam eden sıralı 3 barkodlu ürün oluşur', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st0 = fb.db.state;
+  st0.stocks = [...(st0.stocks || []), { id: 'PS-TSB0000779', period: st0.activePeriod, source: 'Özel Ürün', specialV7: true, stockMode: 'Barkodlu', barcode: 'TSB0000779', code: 'TSB0000779', name: 'TESBİH', status: 'Satıldı' }];
+  fb.db.state = st0; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { window.open = () => ({ document: { open() {}, write() {}, close() {} }, focus() {}, print() {}, close() {} }); });
+  await p.evaluate(() => document.querySelector('[data-route="operations"],[data-go="operations"]').click());
+  await p.waitForSelector('#v5Special');
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.getElementById('v5Special').click(); });
+  await p.waitForSelector('#spName');
+  assert.equal(await p.inputValue('#spCode'), 'TSB0000780');
+  await p.fill('#spMamul', 'ateş kehribar'); await p.fill('#spName', 'ATEŞ KEHRİBAR TESBİH'); await p.fill('#spCost', '1650'); await p.fill('#spSale', '3300'); await p.fill('#spCount', '3');
+  await p.click('#modalConfirm');
+  const codes = () => (fb.db.state.stocks || []).filter((x) => /^TSB/.test(x.code || '') && x.id !== 'PS-TSB0000779').map((x) => x.code).sort();
+  for (let i = 0; i < 60 && codes().length < 3; i++) await p.waitForTimeout(250);
+  assert.deepEqual(codes(), ['TSB0000780', 'TSB0000781', 'TSB0000782']);
+  assert.ok(fb.db.state.stocks.filter((x) => /^TSB000078[0-2]$/.test(x.code)).every((x) => x.salePriceTl === 3300 && x.costTl === 1650 && x.barcode === x.code));
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 × 916 = 4,809 HAS); sabit 1605 aynen çalışır', async () => {
   const fb = createFakeFirebase();
   const run = async (milyem) => {
