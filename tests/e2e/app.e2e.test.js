@@ -3250,6 +3250,28 @@ test('etiket ayarları: özel ürün etiket ayarları (yazı tipi, kalınlık, b
   await p.context().close();
 });
 
+test('Ürün Barkodlama menüsü: özel ürün, altın ürün ve etiket sekmeleri tek yerde', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1200);
+  await p.evaluate(() => document.querySelector('[data-route="barcode"],[data-go="barcode"]').click());
+  await p.waitForSelector('#bcNewSpecial');
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.getElementById('bcNewSpecial').click(); });
+  await p.waitForSelector('#spName');
+  await p.evaluate(() => document.getElementById('modalX')?.click());
+  await p.evaluate(() => document.querySelector('[data-bc-view="gold"]').click());
+  await p.waitForSelector('text=Altın Ürün Barkodlama');
+  const n = await p.$$eval('.content [data-barcode-open]', (b) => b.length);
+  assert.ok(n > 0, 'açık stok ürünleri barkodlanabilir listelenmeli');
+  await p.evaluate(() => document.querySelector('.content [data-barcode-open]').click());
+  await p.waitForSelector('#modalRoot .modal', { state: 'attached' });
+  await p.evaluate(() => document.getElementById('modalX')?.click());
+  await p.evaluate(() => document.querySelector('[data-bc-view="labels"]').click());
+  await p.waitForSelector('#bcPrinterSettings');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 × 916 = 4,809 HAS); sabit 1605 aynen çalışır', async () => {
   const fb = createFakeFirebase();
   const run = async (milyem) => {
