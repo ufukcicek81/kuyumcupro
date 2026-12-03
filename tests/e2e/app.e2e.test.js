@@ -3170,6 +3170,33 @@ test('özel ürün: güncellemeden önce girilmiş OG kaydı da açık stokta sa
   await p.context().close();
 });
 
+test('özel ürün: Pusula başlangıcı açık stok hesabından çıkarılır / geri eklenir; cari ve kasa değişmez', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st0 = fb.db.state;
+  st0.meta = Object.assign({}, st0.meta, { pusulaSpecialLotV7: { qty: 80, cost: 4000, currency: 'USD' } });
+  st0.customerMoves = (st0.customerMoves || []).filter((m) => m.code !== 'OG' && m.code !== 'OC');
+  fb.db.state = st0; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  const before = JSON.stringify([fb.db.state.customers, fb.db.state.cashAccounts]);
+  await p.evaluate(() => document.querySelector('[data-route="operations"],[data-go="operations"]').click());
+  await p.waitForSelector('#v5Special');
+  assert.match(await p.innerText('#v5Special'), /Açıkta 80 adet/);
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.getElementById('v5Special').click(); });
+  await p.waitForSelector('[data-sp-pusula-toggle]', { state: 'attached' });
+  await p.evaluate(() => document.querySelector('[data-sp-pusula-toggle]').click());
+  for (let i = 0; i < 40 && !fb.db.state.specialLotIgnorePusulaV8; i++) await p.waitForTimeout(250);
+  assert.equal(fb.db.state.specialLotIgnorePusulaV8, true);
+  await p.evaluate(() => document.getElementById('modalX')?.click());
+  await p.evaluate(() => document.querySelector('[data-route="operations"],[data-go="operations"]').click());
+  await p.waitForSelector('#v5Special');
+  assert.doesNotMatch(await p.innerText('#v5Special'), /Açıkta 80 adet/);
+  assert.equal(JSON.stringify([fb.db.state.customers, fb.db.state.cashAccounts]), before, 'cari ve kasa değişmemeli');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 × 916 = 4,809 HAS); sabit 1605 aynen çalışır', async () => {
   const fb = createFakeFirebase();
   const run = async (milyem) => {
