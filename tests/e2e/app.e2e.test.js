@@ -3202,7 +3202,8 @@ test('özel ürün: seri barkod — 3 adet istenince son koddan devam eden sıra
   let p = await newDevice(browser, appUrl, fb);
   await p.waitForTimeout(1500);
   const st0 = fb.db.state;
-  st0.stocks = [...(st0.stocks || []), { id: 'PS-TSB0000779', period: st0.activePeriod, source: 'Özel Ürün', specialV7: true, stockMode: 'Barkodlu', barcode: 'TSB0000779', code: 'TSB0000779', name: 'TESBİH', status: 'Satıldı' }];
+  st0.stocks = [...(st0.stocks || []), { id: 'PS-TSB0000779', period: st0.activePeriod, source: 'Özel Ürün', specialV7: true, stockMode: 'Barkodlu', barcode: 'TSB0000779', code: 'TSB0000779', name: 'TESBİH', status: 'Satıldı' }, { id: 'PS-BIJ0000048', period: st0.activePeriod, source: 'Özel Ürün', specialV7: true, stockMode: 'Barkodlu', barcode: 'BIJ0000048', code: 'BIJ0000048', name: 'BİJUTERİ', status: 'Stokta' }];
+  st0.specialProducts = [...(st0.specialProducts || []), { id: 'SP-BIJ0000048', period: st0.activePeriod, type: 'BİJUTERİ', name: 'BİJUTERİ', barcode: 'BIJ0000048', costNative: 10, costCurrency: 'USD', saleNative: 20, saleCurrency: 'USD', stockId: 'PS-BIJ0000048', status: 'Stokta', pusulaV7: true }];
   fb.db.state = st0; await p.context().close();
   p = await newDevice(browser, appUrl, fb);
   await p.evaluate(() => { window.open = () => ({ document: { open() {}, write() {}, close() {} }, focus() {}, print() {}, close() {} }); });
@@ -3221,10 +3222,30 @@ test('özel ürün: seri barkod — 3 adet istenince son koddan devam eden sıra
   const sid = fb.db.state.stocks.find((x) => x.code === 'TSB0000782').id;
   await p.evaluate(() => document.querySelector('[data-route="operations"],[data-go="operations"]').click());
   await p.waitForSelector(`[data-sp-cancel="${sid}"]`, { state: 'attached' });
+  assert.equal(await p.$('[data-sp-cancel="PS-BIJ0000048"]'), null, 'Pusula ürününde iptal düğmesi olmamalı');
+  assert.match(await p.evaluate(() => document.querySelector('.content').innerText), /10 USD/);
   await p.evaluate((id) => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector(`[data-sp-cancel="${id}"]`).click(); }, sid);
   for (let i = 0; i < 40 && fb.db.state.stocks.some((x) => x.id === sid); i++) await p.waitForTimeout(250);
   assert.ok(!fb.db.state.stocks.some((x) => x.id === sid), 'iptal edilen barkod stoktan çıkmalı');
   assert.ok(!(fb.db.state.specialProducts || []).some((r) => r.stockId === sid));
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('etiket ayarları: özel ürün etiket ayarları (yazı tipi, kalınlık, boyut) kaydedilir', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1200);
+  await p.evaluate(() => document.querySelector('[data-route="stocks"],[data-go="stocks"]').click()); await p.waitForTimeout(400);
+  await p.evaluate(() => document.querySelector('[data-stock-view="labels"]').click()); await p.waitForTimeout(400);
+  await p.evaluate(() => document.getElementById('printerSettingsBtn').click());
+  await p.waitForSelector('#splFont', { state: 'attached' });
+  await p.selectOption('#splFont', 'Tahoma'); await p.check('#splBold'); await p.fill('#splPricePt', '6.2');
+  assert.match(await p.evaluate(() => document.getElementById('splPreview').innerHTML), /Tahoma/);
+  await p.evaluate(() => document.getElementById('modalConfirm').click());
+  for (let i = 0; i < 40 && !((fb.db.state.printerSettings || {}).specialLabel || {}).font; i++) await p.waitForTimeout(250);
+  const sl = fb.db.state.printerSettings.specialLabel;
+  assert.equal(sl.font, 'Tahoma'); assert.equal(sl.bold, true); assert.equal(sl.pricePt, 6.2);
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
