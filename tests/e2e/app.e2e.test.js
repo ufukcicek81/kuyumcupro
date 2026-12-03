@@ -3217,6 +3217,14 @@ test('özel ürün: seri barkod — 3 adet istenince son koddan devam eden sıra
   for (let i = 0; i < 60 && codes().length < 3; i++) await p.waitForTimeout(250);
   assert.deepEqual(codes(), ['TSB0000780', 'TSB0000781', 'TSB0000782']);
   assert.ok(fb.db.state.stocks.filter((x) => /^TSB000078[0-2]$/.test(x.code)).every((x) => x.salePriceTl === 3300 && x.costTl === 1650 && x.barcode === x.code));
+  // yanlış basılan barkod iptal edilir
+  const sid = fb.db.state.stocks.find((x) => x.code === 'TSB0000782').id;
+  await p.evaluate(() => document.querySelector('[data-route="operations"],[data-go="operations"]').click());
+  await p.waitForSelector(`[data-sp-cancel="${sid}"]`, { state: 'attached' });
+  await p.evaluate((id) => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector(`[data-sp-cancel="${id}"]`).click(); }, sid);
+  for (let i = 0; i < 40 && fb.db.state.stocks.some((x) => x.id === sid); i++) await p.waitForTimeout(250);
+  assert.ok(!fb.db.state.stocks.some((x) => x.id === sid), 'iptal edilen barkod stoktan çıkmalı');
+  assert.ok(!(fb.db.state.specialProducts || []).some((r) => r.stockId === sid));
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
