@@ -3232,6 +3232,24 @@ test('özel ürün: seri barkod — 3 adet istenince son koddan devam eden sıra
   await p.context().close();
 });
 
+test('etiket ayarları: özel ürün etiket ayarları (yazı tipi, kalınlık, boyut) kaydedilir', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1200);
+  await p.evaluate(() => document.querySelector('[data-route="stocks"],[data-go="stocks"]').click()); await p.waitForTimeout(400);
+  await p.evaluate(() => document.querySelector('[data-stock-view="labels"]').click()); await p.waitForTimeout(400);
+  await p.evaluate(() => document.getElementById('printerSettingsBtn').click());
+  await p.waitForSelector('#splFont', { state: 'attached' });
+  await p.selectOption('#splFont', 'Tahoma'); await p.check('#splBold'); await p.fill('#splPricePt', '6.2');
+  assert.match(await p.evaluate(() => document.getElementById('splPreview').innerHTML), /Tahoma/);
+  await p.evaluate(() => document.getElementById('modalConfirm').click());
+  for (let i = 0; i < 40 && !((fb.db.state.printerSettings || {}).specialLabel || {}).font; i++) await p.waitForTimeout(250);
+  const sl = fb.db.state.printerSettings.specialLabel;
+  assert.equal(sl.font, 'Tahoma'); assert.equal(sl.bold, true); assert.equal(sl.pricePt, 6.2);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 × 916 = 4,809 HAS); sabit 1605 aynen çalışır', async () => {
   const fb = createFakeFirebase();
   const run = async (milyem) => {
