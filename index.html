@@ -951,6 +951,14 @@ body[data-ui-mode] .nav .ico{font-size:18px!important}
 .page-tools{position:relative}.page-tools>summary{list-style:none;cursor:pointer}.page-tools>summary::-webkit-details-marker{display:none}
 .page-tools-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:40;display:flex;flex-direction:column;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:10px;min-width:280px}
 .page-tools-panel .btn{justify-content:flex-start;text-align:left;width:100%}
+.menu-ctx-v8{position:fixed;z-index:9999;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #0004;padding:6px;min-width:210px;display:flex;flex-direction:column;gap:2px}
+.menu-ctx-v8 .menu-ctx-title{font-size:12px;font-weight:700;color:var(--muted);padding:4px 8px}
+.menu-ctx-v8 button{border:0;background:transparent;color:var(--text);text-align:left;padding:9px 10px;border-radius:7px;font-size:15px;cursor:pointer}
+.menu-ctx-v8 button:hover:not(:disabled){background:var(--gold);color:#141414}.menu-ctx-v8 button:disabled{opacity:.35;cursor:default}
+.menu-dragging{opacity:.45}
+.idle-board-v8{position:fixed;inset:0;z-index:9000;background:var(--bg,#0f1115);overflow:auto;padding:18px;cursor:none}
+.idle-board-v8 .price-board{min-height:calc(100vh - 80px)}
+.idle-board-hint{text-align:center;color:var(--muted);font-size:14px;margin-top:8px}
 /* Kart görünümlü düğmeler (ör. Raporlar menüsü): tarayıcının varsayılan siyah yazısı karanlık temada okunmuyordu */
 button.card{color:var(--text)}
 body[data-ui-mode] .nav .ico{display:inline!important;font-size:23px!important;width:auto!important}
@@ -2329,9 +2337,9 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
   function shell(body){
     return `<div class="app-shell">
       <aside class="sidebar ${mobileOpen?'open':''}" id="sidebar">
-        <div class="simple-brand-row"><div class="sidebar-brand"><img class="logo brand-logo" src="./logo-192.png" alt="Asil Kuyumculuk"><div><strong>ASİL KUYUMCU <em>PRO</em></strong><small>Satış · Stok · Cari · Tamir <span class="ui-version">v${APP_VERSION}</span></small></div></div><div class="simple-account"><button class="btn btn-outline" data-route="dashboard" data-nav-text="ana menü">⌂<span class="btn-txt"> Ana Menü</span></button><span>${esc(session.name)}</span><details class="view-menu"><summary class="btn btn-outline" title="Görünüm: ekran modu ve tema">⚙<span class="btn-txt"> Görünüm</span></summary><div class="view-menu-panel"><div class="muted" style="font-size:13px;margin-bottom:4px">Ekran</div><div class="mode-switch" title="Ekran modu"><button class="mode-btn ${uiMode==='pc'?'active':''}" id="pcModeBtn">🖥 PC</button><button class="mode-btn ${uiMode==='tablet'?'active':''}" id="tabletModeBtn">▣ Tablet</button></div><div class="muted" style="font-size:13px;margin:8px 0 4px">Tema</div><div class="theme-switch" title="Tema"><button class="theme-btn ${theme==='dark'?'active':''}" id="darkThemeBtn">🌙 Karanlık</button><button class="theme-btn ${theme==='light'?'active':''}" id="lightThemeBtn">☀ Aydınlık</button></div></div></details><button class="btn btn-outline" id="logoutBtn">⏻<span class="btn-txt"> Çıkış</span></button></div></div>
-        <nav class="nav" aria-label="Ana menü">${['dashboard','sales','customers','stocks','barcode','finance','repairs','reports'].map(r=>{const item=navItems.find(x=>x[0]===r);if(!item)return '';const [key,i,t]=item;const label={dashboard:'Ana Menü',sales:'Satış',customers:'Cari',stocks:'Stok',barcode:'Barkod',finance:'Kasa / Banka',repairs:'Tamir',reports:'Raporlar'}[r]||t;return `<button data-route="${key}" data-nav-text="${esc(t.toLowerCase())}" class="${route===r?'active':''}"><span class="ico">${i}</span>${label}</button>`;}).join('')}
-        <details class="more-nav"><summary title="Diğer işlemler">Diğer ▾</summary><div class="more-nav-panel"><div class="nav-search"><input id="menuSearch" placeholder="Menü ara..." autocomplete="off" aria-label="Menü ara"></div>${navItems.filter(x=>!['dashboard','sales','customers','stocks','barcode','finance','repairs','reports'].includes(x[0])).map(([r,i,t])=>`<button data-route="${r}" data-nav-text="${esc(t.toLowerCase())}" class="${route===r?'active':''}"><span class="ico">${i}</span>${t}</button>`).join('')}</div></details></nav>
+        <div class="simple-brand-row"><div class="sidebar-brand"><img class="logo brand-logo" src="./logo-192.png" alt="Asil Kuyumculuk"><div><strong>ASİL KUYUMCU <em>PRO</em></strong><small>Satış · Stok · Cari · Tamir <span class="ui-version">v${APP_VERSION}</span></small></div></div><div class="simple-account"><button class="btn btn-outline" data-route="dashboard" data-nav-text="ana menü">⌂<span class="btn-txt"> Ana Menü</span></button><span>${esc(session.name)}</span><details class="view-menu"><summary class="btn btn-outline" title="Görünüm: ekran modu ve tema">⚙<span class="btn-txt"> Görünüm</span></summary><div class="view-menu-panel"><div class="muted" style="font-size:13px;margin-bottom:4px">Ekran</div><div class="mode-switch" title="Ekran modu"><button class="mode-btn ${uiMode==='pc'?'active':''}" id="pcModeBtn">🖥 PC</button><button class="mode-btn ${uiMode==='tablet'?'active':''}" id="tabletModeBtn">▣ Tablet</button></div><div class="muted" style="font-size:13px;margin:8px 0 4px">Tema</div><div class="theme-switch" title="Tema"><button class="theme-btn ${theme==='dark'?'active':''}" id="darkThemeBtn">🌙 Karanlık</button><button class="theme-btn ${theme==='light'?'active':''}" id="lightThemeBtn">☀ Aydınlık</button></div><div class="muted" style="font-size:13px;margin:8px 0 4px">Boşta fiyat ekranı</div><select id="idleBoardSel" class="select" style="min-height:36px;font-size:14px">${[[0,'Kapalı'],[30,'30 saniye sonra'],[60,'1 dakika sonra'],[120,'2 dakika sonra'],[300,'5 dakika sonra']].map(([v,t])=>`<option value="${v}" ${idleBoardSecV8()===v?'selected':''}>${t}</option>`).join('')}</select><div class="muted" style="font-size:12px;margin-top:2px">Fare oynatınca / tıklayınca Ana Menü açılır.</div><button class="btn btn-outline" id="menuOrderReset" style="margin-top:8px;min-height:34px;font-size:13px;width:100%">Menü sırasını varsayılana döndür</button></div></details><button class="btn btn-outline" id="logoutBtn">⏻<span class="btn-txt"> Çıkış</span></button></div></div>
+        <nav class="nav" aria-label="Ana menü">${topNavOrderV8().map(r=>{const item=navItems.find(x=>x[0]===r);if(!item)return '';const [key,i,t]=item;const label={dashboard:'Ana Menü',sales:'Satış',customers:'Cari',stocks:'Stok',barcode:'Barkod',finance:'Kasa / Banka',repairs:'Tamir',reports:'Raporlar'}[r]||t;return `<button data-route="${key}" data-nav-text="${esc(t.toLowerCase())}" data-menu-key="${key}" data-menu-list="top" draggable="true" title="Sağ tık: yerini değiştir" class="${route===r?'active':''}"><span class="ico">${i}</span>${label}</button>`;}).join('')}
+        <details class="more-nav"><summary title="Diğer işlemler">Diğer ▾</summary><div class="more-nav-panel"><div class="nav-search"><input id="menuSearch" placeholder="Menü ara..." autocomplete="off" aria-label="Menü ara"></div>${navItems.filter(x=>!topNavOrderV8().includes(x[0])).map(([r,i,t])=>`<button data-route="${r}" data-nav-text="${esc(t.toLowerCase())}" data-menu-key="${r}" data-menu-list="more" title="Sağ tık: üst menüye ekle" class="${route===r?'active':''}"><span class="ico">${i}</span>${t}</button>`).join('')}</div></details></nav>
       </aside>
       <div class="mobile-overlay ${mobileOpen?'show':''}" id="mobileOverlay"></div>
       <main class="main">
@@ -2347,6 +2355,76 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
     </div>`;
   }
 
+  /* MENÜ SIRASI (Pusula gibi): üst menü ve Ana Menü kutucuklarında sağ tık → sola/sağa taşı, başa al; fareyle sürükle-bırak.
+     Sıra bu bilgisayarda saklanır. "Diğer" menüsündeki bir işlem sağ tıkla üst menüye eklenebilir. */
+  const MENU_ORDER_KEY_V8='asil_menu_order_v8',HOME_ORDER_KEY_V8='asil_home_order_v8',TOP_NAV_DEFAULT_V8=['dashboard','sales','customers','stocks','barcode','finance','repairs','reports'];
+  function lsJsonV8(k){try{const v=JSON.parse(localStorage.getItem(k)||'null');return Array.isArray(v)?v:null;}catch(_){return null;}}
+  function lsSetV8(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(_){}}
+  function topNavOrderV8(){const known=new Set(navItems.map(x=>x[0])),saved=lsJsonV8(MENU_ORDER_KEY_V8);const list=(saved||TOP_NAV_DEFAULT_V8).filter(k=>known.has(k));return [...new Set(list.length?list:TOP_NAV_DEFAULT_V8)];}
+  function homeTileOrderV8(items){const saved=lsJsonV8(HOME_ORDER_KEY_V8);if(!saved)return items;const pos=new Map(saved.map((k,i)=>[k,i]));return items.map((x,i)=>({x,i})).sort((a,b)=>(pos.has(a.x[0])?pos.get(a.x[0]):1000+a.i)-(pos.has(b.x[0])?pos.get(b.x[0]):1000+b.i)).map(o=>o.x);}
+  function menuListKeysV8(list){return [...document.querySelectorAll(`[data-menu-list="${list}"]`)].map(b=>b.dataset.menuKey);}
+  function menuSaveV8(list,keys){lsSetV8(list==='home'?HOME_ORDER_KEY_V8:MENU_ORDER_KEY_V8,keys);render();}
+  function menuMoveV8(list,key,how){
+    const keys=menuListKeysV8(list),i=keys.indexOf(key);if(i<0)return;keys.splice(i,1);
+    const j=how==='first'?0:how==='last'?keys.length:how==='left'?Math.max(0,i-1):Math.min(keys.length,i+1);keys.splice(j,0,key);menuSaveV8(list,keys);
+  }
+  function menuCloseCtxV8(){document.getElementById('menuCtxV8')?.remove();}
+  function menuOpenCtxV8(e,btn){
+    e.preventDefault();menuCloseCtxV8();const list=btn.dataset.menuList,key=btn.dataset.menuKey,keys=menuListKeysV8(list),i=keys.indexOf(key);
+    const opts=list==='more'?[['addtop','⬆ Üst menüye ekle']]:[['first','⏮ En başa al'],['left',list==='home'?'◀ Öne al':'◀ Sola taşı'],['right',list==='home'?'Arkaya al ▶':'Sağa taşı ▶'],['last','En sona al ⏭'],...(list==='top'&&keys.length>3?[['remove','Üst menüden çıkar (Diğer\'e)']]:[])];
+    const m=document.createElement('div');m.id='menuCtxV8';m.className='menu-ctx-v8';
+    m.innerHTML=`<div class="menu-ctx-title">${esc(btn.innerText.trim().split('\n')[0]||'Menü')}</div>`+opts.map(([k,t])=>`<button type="button" data-ctx="${k}" ${(k==='left'||k==='first')&&i===0||(k==='right'||k==='last')&&i===keys.length-1?'disabled':''}>${t}</button>`).join('');
+    document.body.appendChild(m);const r=m.getBoundingClientRect();m.style.left=Math.min(e.clientX,innerWidth-r.width-8)+'px';m.style.top=Math.min(e.clientY,innerHeight-r.height-8)+'px';
+    m.addEventListener('click',ev=>{const b=ev.target.closest('[data-ctx]');if(!b||b.disabled)return;const a=b.dataset.ctx;menuCloseCtxV8();
+      if(a==='addtop'){menuSaveV8('top',[...topNavOrderV8(),key]);toast('Üst menüye eklendi');}
+      else if(a==='remove'){menuSaveV8('top',topNavOrderV8().filter(k=>k!==key));toast('Diğer menüsüne alındı');}
+      else menuMoveV8(list,key,a);});
+  }
+  document.addEventListener('contextmenu',e=>{const b=e.target.closest&&e.target.closest('[data-menu-list]');if(!b||!session)return;menuOpenCtxV8(e,b);});
+  document.addEventListener('mousedown',e=>{if(!e.target.closest||!e.target.closest('#menuCtxV8'))menuCloseCtxV8();},true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')menuCloseCtxV8();});
+  let menuDragV8=null;
+  document.addEventListener('dragstart',e=>{const b=e.target.closest&&e.target.closest('[data-menu-list]');if(!b||b.dataset.menuList==='more')return;menuDragV8={list:b.dataset.menuList,key:b.dataset.menuKey};try{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',b.dataset.menuKey);}catch(_){}b.classList.add('menu-dragging');});
+  document.addEventListener('dragover',e=>{const b=e.target.closest&&e.target.closest('[data-menu-list]');if(menuDragV8&&b&&b.dataset.menuList===menuDragV8.list)e.preventDefault();});
+  document.addEventListener('drop',e=>{const b=e.target.closest&&e.target.closest('[data-menu-list]');const d=menuDragV8;menuDragV8=null;if(!d||!b||b.dataset.menuList!==d.list||b.dataset.menuKey===d.key)return;e.preventDefault();
+    const keys=menuListKeysV8(d.list).filter(k=>k!==d.key),r=b.getBoundingClientRect(),after=d.list==='top'?e.clientX>r.left+r.width/2:(e.clientY>r.top+r.height/2||e.clientX>r.left+r.width/2);let j=keys.indexOf(b.dataset.menuKey);if(after)j++;keys.splice(j,0,d.key);menuSaveV8(d.list,keys);});
+  document.addEventListener('dragend',()=>{menuDragV8=null;document.querySelectorAll('.menu-dragging').forEach(x=>x.classList.remove('menu-dragging'));});
+
+  /* BOŞTA FİYAT EKRANI: program belirli süre kullanılmazsa fiyat panosu tüm ekranı kaplar; fare oynatılınca / tıklanınca
+     ya da tuşa basılınca Ana Menü açılır. Açık pencere, yarım satış veya yazılan kutu varken açılmaz. Ayar bu bilgisayarda saklanır. */
+  const IDLE_BOARD_KEY_V8='asil_idle_board_v8';
+  function idleBoardSecV8(){try{const v=localStorage.getItem(IDLE_BOARD_KEY_V8);if(v!==null)return Math.max(0,Number(v)||0);}catch(_){}return window.innerWidth>=900?30:0;}
+  let idleLastV8=Date.now(),idleMouseV8=null,idleSwallowUntilV8=0;
+  function idleTouchV8(){idleLastV8=Date.now();}
+  function idleBusyV8(){
+    if(!session||route==='prices'||document.getElementById('modalRoot')||document.getElementById('menuCtxV8'))return true;
+    if(document.querySelector('.critical-alert-backdrop,details[open].view-menu,details[open].page-tools,details[open].more-nav'))return true;
+    if(route==='sales'&&((saleDraft?.lines||[]).length||(saleDraft?.payments||[]).length))return true;
+    const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&String(a.value||'').trim())return true;
+    if(document.fullscreenElement)return true;
+    return false;
+  }
+  function idleBoardShowV8(){
+    if(document.getElementById('idleBoardV8'))return;
+    const o=document.createElement('div');o.id='idleBoardV8';o.className='idle-board-v8';
+    o.innerHTML=`<div class="price-board">${priceBoardInnerV7()}</div><div class="idle-board-hint">Devam etmek için fareyi oynatın ya da tıklayın</div>`;
+    o.querySelector('.pb-go-sales')?.remove();
+    document.body.appendChild(o);idleMouseV8=null;
+    o.refresh=setInterval(()=>{const b=o.querySelector('.price-board');if(b){b.innerHTML=priceBoardInnerV7();b.querySelector('.pb-go-sales')?.remove();}},5000);
+  }
+  function idleBoardHideV8(){
+    const o=document.getElementById('idleBoardV8');if(!o)return false;clearInterval(o.refresh);o.remove();idleTouchV8();idleSwallowUntilV8=Date.now()+700;
+    if(session){route='dashboard';render();}
+    return true;
+  }
+  ['keydown','wheel','touchstart','pointerdown'].forEach(ev=>document.addEventListener(ev,e=>{if(document.getElementById('idleBoardV8')){e.preventDefault?.();e.stopPropagation?.();idleBoardHideV8();return;}idleTouchV8();},{capture:true,passive:false}));
+  // Fiyat ekranını kapatan tıklama alttaki Ana Menü'de bir düğmeye basmasın
+  ['click','mouseup','pointerup'].forEach(ev=>document.addEventListener(ev,e=>{if(document.getElementById('idleBoardV8')){e.preventDefault();e.stopPropagation();if(ev==='click')idleBoardHideV8();return;}if(Date.now()<idleSwallowUntilV8){e.preventDefault();e.stopPropagation();}},true));
+  document.addEventListener('mousemove',e=>{
+    if(document.getElementById('idleBoardV8')){if(!idleMouseV8){idleMouseV8={x:e.clientX,y:e.clientY};return;}if(Math.abs(e.clientX-idleMouseV8.x)+Math.abs(e.clientY-idleMouseV8.y)>12)idleBoardHideV8();return;}
+    idleTouchV8();
+  },{passive:true});
+  setInterval(()=>{const sec=idleBoardSecV8();if(!sec||document.getElementById('idleBoardV8'))return;if(idleBusyV8()){idleTouchV8();return;}if(Date.now()-idleLastV8>=sec*1000)idleBoardShowV8();},1000);
   function bindShell(){
     document.querySelectorAll('[data-route]').forEach(b=>b.addEventListener('click',()=>{route=b.dataset.route; mobileOpen=false; render();}));
     if(!document.body.dataset.v6Keys){document.body.dataset.v6Keys='1';document.addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey)return;const tag=String(document.activeElement?.tagName||'');if(['INPUT','TEXTAREA','SELECT'].includes(tag))return;const map={F2:'sales',F3:'customers',F4:'stocks',F8:'reports'};if(map[e.key]){e.preventDefault();route=map[e.key];render();}});}
@@ -2357,6 +2435,8 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
     document.getElementById('tabletModeBtn')?.addEventListener('click',()=>setUiMode('tablet'));
     document.getElementById('darkThemeBtn')?.addEventListener('click',()=>setTheme('dark'));
     document.getElementById('lightThemeBtn')?.addEventListener('click',()=>setTheme('light'));
+    document.getElementById('idleBoardSel')?.addEventListener('change',e=>{try{localStorage.setItem(IDLE_BOARD_KEY_V8,String(Number(e.target.value)||0));}catch(_){}idleTouchV8();toast(Number(e.target.value)?'Boşta fiyat ekranı açık':'Boşta fiyat ekranı kapalı');});
+    document.getElementById('menuOrderReset')?.addEventListener('click',()=>{try{localStorage.removeItem(MENU_ORDER_KEY_V8);localStorage.removeItem(HOME_ORDER_KEY_V8);}catch(_){}render();toast('Menü sırası varsayılana döndü');});
     const menu=document.getElementById('menuBtn'); if(menu) menu.addEventListener('click',()=>{mobileOpen=!mobileOpen;render();});
     document.getElementById('mobileOverlay').addEventListener('click',()=>{mobileOpen=false;render();});
   }
@@ -2368,7 +2448,7 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
   function pageDashboard(){
     const groups=[['customers','Cari Hesap İşlemleri'],['stocks','Stok İşlemleri'],['reports','Raporlar'],['finance','Kasa / Banka'],['personnel','Personel'],['parameters','Sistem Ayarları'],['definitions','Tanımlamalar'],['backup','Yedek / Sistem']];
     const items=[['sales','▣','Satış İşlemleri','F2'],['customers','◎','Cari Hesaplar','F3'],['stocks','◇','Stok Yönetimi','F4'],['barcode','▥','Ürün Barkodlama',''],['goldstocks','▦','Altın Stokları + Kasa','F9'],['salesreport','▤','Genel Satış Raporu',''],['prices','⇄','Altın Fiyatları',''],['finance','₺','Kasa / Banka',''],['personnel','♙','Personel',''],['repairs','⌁','Tamir / Servis',''],['trade:Ziynet Alış','↓','Ziynet Alış',''],['trade:Ziynet Satış','↑','Ziynet Satış',''],['trade:Hurda Alış','↓','Hurda Alış',''],['trade:Hurda Satış','↑','Hurda Satış',''],['trade:Döviz Alış','↓','Döviz Alış',''],['trade:Döviz Satış','↑','Döviz Satış',''],['banking','▤','Banka Hareketleri',''],['invoices','▧','Fatura İşlemleri',''],['compliance','◉','Kimlik / MASAK',''],['count','▦','Stok Sayımı',''],['reports','≡','Raporlar','F8'],['operations','◈','Diğer İşlemler','']];
-    return `<div class="home-menu"><aside class="home-categories"><h2>İşlem Menüsü</h2>${groups.map(([r,t])=>`<button class="btn btn-outline" data-go="${r}">${t}<span>›</span></button>`).join('')}<label class="home-search"><span>Menü Ara</span><input id="homeMenuSearch" class="input" placeholder="İşlem adı yazın..."></label></aside><section class="home-shortcuts"><div class="home-heading"><div><h1>Ana Menü</h1><p>Yapmak istediğiniz işlemi seçin.</p></div><span>${new Date().toLocaleDateString('tr-TR')}</span></div><div class="home-tiles">${items.map(([r,i,t,k])=>`<button class="home-tile ${r==='sales'?'featured':''} ${r.endsWith('Alış')?'buy':r.endsWith('Satış')?'sell':''}" ${r.startsWith('trade:')?`data-home-trade="${r.slice(6)}"`:`data-go="${r}"`} data-home-label="${esc(t.toLocaleLowerCase('tr-TR'))}"><span class="home-tile-icon">${i}</span><strong>${t}</strong>${k?`<small>${k}</small>`:''}</button>`).join('')}</div><div id="homeNoResults" class="hidden">Eşleşen işlem yok.</div><footer class="home-footer">ASİL KUYUMCU PRO <span>Satış · Stok · Cari · Tamir</span></footer></section></div>`;
+    return `<div class="home-menu"><aside class="home-categories"><h2>İşlem Menüsü</h2>${groups.map(([r,t])=>`<button class="btn btn-outline" data-go="${r}">${t}<span>›</span></button>`).join('')}<label class="home-search"><span>Menü Ara</span><input id="homeMenuSearch" class="input" placeholder="İşlem adı yazın..."></label></aside><section class="home-shortcuts"><div class="home-heading"><div><h1>Ana Menü</h1><p>Yapmak istediğiniz işlemi seçin.</p></div><span>${new Date().toLocaleDateString('tr-TR')}</span></div><div class="home-tiles">${homeTileOrderV8(items).map(([r,i,t,k])=>`<button data-menu-key="${esc(r)}" data-menu-list="home" draggable="true" title="Sağ tık: yerini değiştir" class="home-tile ${r==='sales'?'featured':''} ${r.endsWith('Alış')?'buy':r.endsWith('Satış')?'sell':''}" ${r.startsWith('trade:')?`data-home-trade="${r.slice(6)}"`:`data-go="${r}"`} data-home-label="${esc(t.toLocaleLowerCase('tr-TR'))}"><span class="home-tile-icon">${i}</span><strong>${t}</strong>${k?`<small>${k}</small>`:''}</button>`).join('')}</div><div id="homeNoResults" class="hidden">Eşleşen işlem yok.</div><footer class="home-footer">ASİL KUYUMCU PRO <span>Satış · Stok · Cari · Tamir</span></footer></section></div>`;
   }
   function arrangeCompactSalesV646(){
     if(route!=='sales')return;

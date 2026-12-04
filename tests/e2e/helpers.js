@@ -86,6 +86,8 @@ async function newDevice(browser, appUrl, firebase, { authConfig, initScript } =
   // Excel okuyucu (SheetJS) CDN yerine yerel paketten verilir.
   await ctx.route(/cdnjs\.cloudflare\.com\/ajax\/libs\/xlsx\//, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: fs.readFileSync(require.resolve('xlsx/dist/xlsx.full.min.js')) }));
   if (authConfig) await ctx.addInitScript((c) => localStorage.setItem('asil_firebase_auth_v7', JSON.stringify(c)), authConfig);
+  // Boşta fiyat ekranı testlerde kapalı (kendi testi açar)
+  await ctx.addInitScript(() => { try { if (localStorage.getItem('asil_idle_board_v8') === null) localStorage.setItem('asil_idle_board_v8', '0'); } catch (e) {} });
   if (initScript) await ctx.addInitScript(initScript);
   const page = await ctx.newPage();
   page.errors = [];
