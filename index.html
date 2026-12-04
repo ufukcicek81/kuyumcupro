@@ -4649,6 +4649,34 @@ function stockSummaryView(){
     }
     return out;
   }
+  /* Pusula barkodlu stok listesi ile programdaki barkodlu stokların karşılaştırması (yalnız okur). */
+  function barcodeCompareHtmlV8(items,period){
+    const key=v=>String(v||'').toLocaleUpperCase('tr-TR').replace(/\s+/g,'');
+    const ayarName=pu=>{pu=Number(pu||0);return pu===333?'8 K':pu===417?'10 K':pu===585?'14 K':pu===916?'22 K':pu===995?'24 K':pu===300?'14 K DÜŞÜK':pu?String(pu):'—';};
+    const all=(state.stocks||[]).filter(x=>x.period===period&&!isSpecialStockV7(x));
+    const asilIn=all.filter(x=>!['Satıldı','Silindi'].includes(x.status));
+    const byKey=new Map();all.forEach(x=>{[x.barcode,x.code].forEach(k=>{k=key(k);if(k&&!byKey.has(k))byKey.set(k,x);});});
+    const pKeys=new Set();items.forEach(x=>{[x.barcode,x.code].forEach(k=>{k=key(k);if(k)pKeys.add(k);});});
+    const onlyAsil=asilIn.filter(x=>!pKeys.has(key(x.barcode))&&!pKeys.has(key(x.code)));
+    const onlyPusula=[],gramDiff=[];
+    items.forEach(x=>{const a=byKey.get(key(x.barcode))||byKey.get(key(x.code));
+      if(!a||['Satıldı','Silindi'].includes(a.status))onlyPusula.push({x,a});
+      else if(Math.abs(stockAmount(a)-Number(x.amount||0))>0.005)gramDiff.push({x,a});});
+    const tot={};const addT=(pu,side,g,h)=>{const n=ayarName(pu),t=tot[n]||(tot[n]={pc:0,pg:0,ph:0,ac:0,ag:0,ah:0});t[side+'c']+=1;t[side+'g']+=g;t[side+'h']+=h;};
+    items.forEach(x=>addT(x.purity,'p',Number(x.amount||0),Number(x.hasWeight||0)));asilIn.forEach(x=>addT(x.purity,'a',stockAmount(x),stockHas(x)));
+    const tb=(head,rows)=>`<div class="table-wrap"><table class="table" style="min-width:0"><thead><tr>${head}</tr></thead><tbody>${rows||'<tr><td colspan="9" class="muted">Yok</td></tr>'}</tbody></table></div>`;
+    const red=t=>`<span style="color:#c0262d;font-weight:700">${t}</span>`;
+    const totRows=Object.entries(tot).map(([n,t])=>{const d=Math.abs(t.pc-t.ac)>0||Math.abs(t.pg-t.ag)>0.005;return `<tr><td><b>${esc(n)}</b></td><td class="num">${t.pc}</td><td class="num">${qty(t.pg)}</td><td class="num">${t.ac}</td><td class="num">${qty(t.ag)}</td><td class="num">${d?red((t.ac-t.pc>0?'+':'')+(t.ac-t.pc)+' adet · '+(t.ag-t.pg>0?'+':'')+qty(Math.round((t.ag-t.pg)*1000)/1000)+' gr'):'✓'}</td></tr>`;}).join('');
+    const sum=(arr,f)=>qty(Math.round(arr.reduce((n,y)=>n+f(y),0)*1000)/1000);
+    return `<div class="notice" style="margin:8px 0;border-color:#16803c"><b>KARŞILAŞTIRMA SONUCU</b> (hiçbir kayıt değiştirilmedi) · Pusula: <b>${items.length}</b> ürün · Asil stokta: <b>${asilIn.length}</b> ürün</div>
+      <div style="margin-top:6px"><b>Ayar toplamları</b></div>${tb('<th>Ayar</th><th class="num">Pusula adet</th><th class="num">Pusula gr</th><th class="num">Asil adet</th><th class="num">Asil gr</th><th class="num">Fark (Asil − Pusula)</th>',totRows)}
+      <div style="margin-top:10px"><b>${red(`Asil'de stokta, Pusula listesinde yok: ${onlyAsil.length} ürün · ${sum(onlyAsil,stockAmount)} gr`)}</b> <span class="muted">(Pusula'da satılmış / silinmiş, Asil'de satışı girilmemiş olabilir)</span></div>
+      ${tb('<th>Barkod</th><th>Ürün</th><th>Ayar</th><th class="num">Gram</th><th class="num">HAS</th><th>Giriş</th><th>Kaynak</th>',onlyAsil.map(x=>`<tr><td><b>${esc(x.barcode||x.code||'')}</b></td><td>${esc(x.name||'')}</td><td>${esc(ayarName(x.purity))}</td><td class="num">${qty(stockAmount(x))}</td><td class="num">${qty(stockHas(x))}</td><td>${x.entryDate?esc(trDate(x.entryDate)):'—'}</td><td>${esc(x.purchaseDocNo||x.source||x.returnedByDocNo||'')}</td></tr>`).join(''))}
+      <div style="margin-top:10px"><b>${red(`Pusula listesinde var, Asil'de stokta yok: ${onlyPusula.length} ürün · ${sum(onlyPusula,y=>Number(y.x.amount||0))} gr`)}</b> <span class="muted">(Asil'de satılmış ya da hiç girilmemiş olabilir)</span></div>
+      ${tb('<th>Barkod</th><th>Ürün</th><th>Ayar</th><th class="num">Gram</th><th>Asil\'deki durumu</th>',onlyPusula.map(({x,a})=>`<tr><td><b>${esc(x.barcode||x.code||'')}</b></td><td>${esc(x.name||'')}</td><td>${esc(ayarName(x.purity))}</td><td class="num">${qty(x.amount)}</td><td>${a?esc(`${a.status}${a.saleDate?' · '+trDate(a.saleDate):''}${a.saleTo?' · '+a.saleTo:''}`):'Asil\'de bu barkod yok'}</td></tr>`).join(''))}
+      <div style="margin-top:10px"><b>Gramı farklı olan: ${gramDiff.length} ürün</b></div>
+      ${tb('<th>Barkod</th><th>Ürün</th><th class="num">Pusula gr</th><th class="num">Asil gr</th>',gramDiff.map(({x,a})=>`<tr><td><b>${esc(x.barcode||x.code||'')}</b></td><td>${esc(x.name||'')}</td><td class="num">${qty(x.amount)}</td><td class="num">${qty(stockAmount(a))}</td></tr>`).join(''))}`;
+  }
   function openPusulaImportV7(){
     if(!v5Guard('canManageDefinitions','Pusula aktarımı için tanımlama yetkisi gerekir'))return;
     if(!window.AsilPusulaImport)return toast('İçe aktarma modülü yüklenemedi','err');
@@ -4656,7 +4684,7 @@ function stockSummaryView(){
     const ctx={rows:null,sheets:[],wb:null,detect:null,result:null,balanceCols:{}};
     modal('Pusula\'dan Excel Aktarım',`<div class="form-grid">
       <div class="notice span-4" id="piNotice"></div>
-      <div class="labelled span-2"><label>Aktarılacak veri</label><select id="piMode" class="select"><option value="barcode">Barkodlu stoklar</option><option value="open">Barkodsuz stok + hurda + kasa (Pusula stok özeti)</option><option value="special">Özel ürünler (gümüş, saat, pırlanta, tesbih…)</option><option value="cari">Güncel cari bakiyeleri</option></select></div>
+      <div class="labelled span-2"><label>Aktarılacak veri</label><select id="piMode" class="select"><option value="barcode">Barkodlu stoklar</option><option value="barcodecmp">Barkodlu stokları KARŞILAŞTIR (hiçbir şeyi değiştirmez)</option><option value="open">Barkodsuz stok + hurda + kasa (Pusula stok özeti)</option><option value="special">Özel ürünler (gümüş, saat, pırlanta, tesbih…)</option><option value="cari">Güncel cari bakiyeleri</option></select></div>
       <div class="labelled span-2"><label>Pusula Excel dosyası (.xlsx, .xls, .csv)</label><input id="piFile" type="file" class="input" accept=".xlsx,.xls,.csv"></div>
       <div class="labelled span-2" id="piSheetWrap" style="display:none"><label>Sayfa</label><select id="piSheet" class="select"></select></div>
       <div class="span-4" id="piCariOpts" style="display:none"><div class="form-grid">
@@ -4671,6 +4699,7 @@ function stockSummaryView(){
       <div class="span-4" id="piResult"><div class="muted">Dosya seçin. Sütunlar otomatik tanınır; tanınmayanı aşağıda elle seçebilirsiniz.</div></div>
     </div>`,async()=>{
       const r=ctx.result,mode=document.getElementById('piMode').value;
+      if(mode==='barcodecmp'){closeModal();return;}
       if(mode==='open'&&ctx.summary){
         const sm=ctx.summary,sc=document.getElementById('piScrap').checked,ca=document.getElementById('piCash').checked;
         if(!sm.open.length)return toast('Stok özetinde açık stok bulunamadı','err');
@@ -4722,10 +4751,13 @@ function stockSummaryView(){
     const modeEl=document.getElementById('piMode'),fileEl=document.getElementById('piFile'),sheetEl=document.getElementById('piSheet'),out=document.getElementById('piResult');
     const notice=()=>{
       const m=modeEl.value;
+      const cb=document.getElementById('modalConfirm');if(cb)cb.style.display=m==='barcodecmp'?'none':'';
       document.getElementById('piCariOpts').style.display=m==='cari'?'':'none';
       document.getElementById('piSummaryOpts').style.display=m==='open'?'':'none';
       if(m!=='barcode')document.getElementById('piForceWrap').style.display='none';
-      document.getElementById('piNotice').innerHTML=m==='cari'
+      document.getElementById('piNotice').innerHTML=m==='barcodecmp'
+        ?'<b>Karşılaştırma:</b> Pusula\'dan alınan barkodlu stok listesi programdaki barkodlu stoklarla barkod barkod karşılaştırılır. <b>Hiçbir kayıt değiştirilmez</b>, aktarım yapılmaz.'
+        :m==='cari'
         ?'<b>Cari bakiyeleri:</b> Excel\'deki her carinin bakiyesi Excel\'deki değere eşitlenir; fark "DEVİR / AÇILIŞ" hareketi olarak yazılır. Bulunamayan cari yeni açılır. Cari kartları silinmez. Aktarımdan önce otomatik yedek alınır.'
         :m==='special'
         ?`<b>Özel ürünler:</b> Onaylanınca <b>${period}</b> dönemindeki özel ürünler (altın dışı barkodlu ürünler) silinir ve Excel'dekiler yüklenir. Maliyet ve satış fiyatları TL/USD/HAS cinsinden saklanır; satışta o günün kuruyla TL'ye çevrilir. Altın barkodlu stoklara dokunulmaz.`
@@ -4737,7 +4769,7 @@ function stockSummaryView(){
     const rebuild=()=>{
       if(!ctx.rows)return;
       if(modeEl.value==='open'&&ctx.summary){renderSummary();return;}
-      const mode=modeEl.value,d=ctx.detect,fields=P.MODES[mode==='special'?'barcode':mode],isCari=mode==='cari',isB=mode==='barcode',isSp=mode==='special';
+      const cmp=modeEl.value==='barcodecmp',mode=cmp?'barcode':modeEl.value,d=ctx.detect,fields=P.MODES[mode==='special'?'barcode':mode],isCari=mode==='cari',isB=mode==='barcode',isSp=mode==='special';
       if(isCari){ctx.result=P.buildCariBalances(ctx.rows,d.headerIndex,d.mapping,ctx.balanceCols,{positiveIsDebt:document.getElementById('piSign').value==='debt'});ctx.cariMatches=matchCarisForImportV7(ctx.result.customers);}
       else{
         const groupNames={};state.stocks.forEach(x=>{if(x.group&&x.category&&x.category!==x.group)groupNames[x.group]=x.category;});
@@ -4769,13 +4801,14 @@ function stockSummaryView(){
         summary=`<b>Yüklenecek:</b> ${items.length} özel ürün · <b>Silinecek:</b> ${pusulaOldCountV7('special',period)} eski özel ürün<br><b>Maliyet:</b> ${fm(r.totals.cost)} ${Object.keys(r.fileTotals.cost).length?(same(r.totals.cost,r.fileTotals.cost)?'✓ Pusula toplamıyla aynı':'<span style="color:var(--red,#c33)">✗ Pusula: '+fm(r.fileTotals.cost)+'</span>'):''}<br><b>Satış:</b> ${fm(r.totals.sale)} ${Object.keys(r.fileTotals.sale).length?(same(r.totals.sale,r.fileTotals.sale)?'✓ Pusula toplamıyla aynı':'<span style="color:var(--red,#c33)">✗ Pusula: '+fm(r.fileTotals.sale)+'</span>'):''}${fx.length?`<br><span class="muted">Satış birimi grup ara toplamlarından düzeltildi: ${fx.length} grup${amb.length?` (${amb.length} grupta birden fazla eşleşme olası: ${amb.map(f=>esc(f.group)).join(', ')})`:''}</span>`:''}${un.length?`<br><span style="color:var(--red,#c33)">Çözülemeyen: ${un.map(u=>esc(u.group)).join(', ')} — bu gruptaki fiyatları ürün kartından kontrol edin.</span>`:''}`;
       }else{
         const totGram=items.reduce((n,x)=>n+Number(x.amount||0),0),totHas=items.reduce((n,x)=>n+Number(x.hasWeight||0),0);
-        summary=`<b>Yüklenecek:</b> ${items.length} stok${isB?` · ${qty(totGram)} gr`:''} · ${qty(totHas)} HAS · <b>Silinecek:</b> ${pusulaOldCountV7(mode,period)} eski stok`;
+        summary=cmp?`<b>Pusula dosyasında:</b> ${items.length} ürün · ${qty(totGram)} gr · ${qty(totHas)} HAS`:`<b>Yüklenecek:</b> ${items.length} stok${isB?` · ${qty(totGram)} gr`:''} · ${qty(totHas)} HAS · <b>Silinecek:</b> ${pusulaOldCountV7(mode,period)} eski stok`;
       }
       const issues=r.errors.concat(r.warnings);
       out.innerHTML=(ctx.problems.length?`<div class="notice" style="margin:8px 0;border-color:var(--red,#c33);color:var(--red,#c33)"><b>⚠ DOSYA EKSİK GÖRÜNÜYOR</b><br>${ctx.problems.map(esc).join('<br>')}<br>Bu dosyayla aktarım yapılırsa eksik ürünler programdan silinir. Pusula'dan listeyi tam olarak yeniden alın.</div>`:'')+`<div class="notice" style="margin:8px 0"><b>Başlık satırı:</b> ${d.headerIndex>=0?(d.headerIndex+1)+'. satır':'bulunamadı'} · ${summary}${r.errors.length?` · <span style="color:var(--red,#c33)"><b>${r.errors.length} hatalı satır atlanacak</b></span>`:''}</div>
         <details ${d.headerIndex<0||!items.length||(isCari&&!Object.keys(ctx.balanceCols).length)?'open':''}><summary style="cursor:pointer;font-weight:700;margin:6px 0">Sütun eşleştirme</summary><div class="form-grid">${mapHtml}</div></details>
         <div style="margin-top:8px"><b>Önizleme</b> (ilk ${prev.length})</div><div class="table-wrap"><table class="table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
         ${issues.length?`<details style="margin-top:8px"><summary style="cursor:pointer">Uyarılar / hatalar (${issues.length})</summary><div class="muted" style="max-height:160px;overflow:auto">${issues.slice(0,200).map(x=>`${x.line}. satır: ${esc(x.message)}`).join('<br>')}</div></details>`:''}`;
+      if(cmp)out.insertAdjacentHTML('afterbegin',barcodeCompareHtmlV8(items,period));
       out.querySelectorAll('[data-pi-field]').forEach(sel=>sel.addEventListener('change',()=>{const v=sel.value;if(v==='')delete ctx.detect.mapping[sel.dataset.piField];else ctx.detect.mapping[sel.dataset.piField]=Number(v);if(modeEl.value==='cari')Object.keys(ctx.balanceCols).forEach(k=>{if(Object.values(ctx.detect.mapping).includes(Number(k)))delete ctx.balanceCols[k];});rebuild();}));
       out.querySelectorAll('[data-pi-bal-unit]').forEach(sel=>sel.addEventListener('change',()=>{const i=sel.dataset.piBalUnit;if(!sel.value)delete ctx.balanceCols[i];else ctx.balanceCols[i]={unit:sel.value,sign:Number(out.querySelector(`[data-pi-bal-sign="${i}"]`).value)||1};rebuild();}));
       out.querySelectorAll('[data-pi-bal-sign]').forEach(sel=>sel.addEventListener('change',()=>{const i=sel.dataset.piBalSign;if(ctx.balanceCols[i]){ctx.balanceCols[i].sign=Number(sel.value)||1;rebuild();}}));
@@ -4789,7 +4822,7 @@ function stockSummaryView(){
         <div style="margin-top:8px"><b>Hurda</b></div>${tb('<th>Hurda</th><th class="num">Milyem</th><th class="num">Gram</th><th class="num">Has</th>',sm.scrap.map(x=>`<tr><td>${esc(x.name)}</td><td class="num">${qty(x.milyem)}</td><td class="num">${qty(x.amount)}</td><td class="num">${qty(x.hasWeight)}</td></tr>`).join(''))}
         <div style="margin-top:8px"><b>Kasa</b></div>${tb('<th>Döviz</th><th class="num">Programda</th><th class="num">Pusula</th>',cashRows)}`;
     };
-    const redetect=()=>{if(modeEl.value==='open'&&ctx.summary){renderSummary();return;}ctx.detect=P.detect(ctx.rows,modeEl.value==='special'?'barcode':modeEl.value);ctx.balanceCols=modeEl.value==='cari'?P.detectBalances(ctx.detect.headers,ctx.detect.mapping):{};rebuild();};
+    const redetect=()=>{if(modeEl.value==='open'&&ctx.summary){renderSummary();return;}ctx.detect=P.detect(ctx.rows,modeEl.value==='special'||modeEl.value==='barcodecmp'?'barcode':modeEl.value);ctx.balanceCols=modeEl.value==='cari'?P.detectBalances(ctx.detect.headers,ctx.detect.mapping):{};rebuild();};
     const readSheet=()=>{
       const ws=ctx.wb.Sheets[sheetEl.value||ctx.sheets[0]];
       ctx.rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
@@ -5887,6 +5920,51 @@ function stockSummaryView(){
   }
   /* VERİ KONTROL: yalnız okur, hiçbir kaydı değiştirmez. Stok kartları, açık stoklar, barkodlu stoklar ve
      cari altın / hurda / iade hareketlerinde imkânsız ya da şüpheli milyem / HAS değerlerini listeler. */
+  /* KASA / BANKA KONTROLÜ (yalnız okur): kasa bakiyesi ile kasa hareketlerinin toplamı, çift yazılmış hareket,
+     belgesi silinmiş ama kasada duran hareket, kasa hareketi olmayan satış / alış-satış. Hiçbir kaydı değiştirmez. */
+  const KASA_OFFSET_KEY_V8='asil_kasa_hareket_farki_v8';
+  function kasaLedgerCheckV8(){
+    const issues=[],add=(kind,date,ref,name,problem)=>issues.push({kind,date,ref,name,problem});
+    const fins=(state.financeMoves||[]).filter(f=>f&&(f.accountKind==='Kasa'||f.accountKind==='Banka'));
+    const amtOf=f=>Number(f.accountAmount??f.amount??0),sgn=f=>f.direction==='Giriş'?1:-1,r2=v=>Math.round(Number(v||0)*100)/100;
+    const fmt=(v,c)=>String(c||'TL').toUpperCase()==='TL'?money(v):`${qty(v)} ${c}`;
+    // 1) Çift yazılmış olabilecek hareket: aynı hesap, yön, tutar, belge, tür ve aynı dakika
+    const groups=new Map();
+    fins.forEach(f=>{if(!f.sourceDocNo)return;const k=[f.accountKind,f.accountId,f.direction,r2(amtOf(f)),f.sourceDocNo,f.type||'',String(f.date||'').slice(0,16)].join('|');const g=groups.get(k)||[];g.push(f);groups.set(k,g);});
+    const sales=state.sales||[];
+    groups.forEach(g=>{if(g.length<2)return;const f=g[0];
+      const sale=sales.find(s=>s.id===f.saleId||s.docNo===f.sourceDocNo);
+      if(sale){const same=(sale.payments||[]).filter(p=>p.accountKey===`${f.accountKind}:${f.accountId}`&&Math.abs(Math.abs(Number(p.nativeAmount??p.amount??0))-amtOf(f))<0.01).length;if(same>=g.length)return;}
+      add('Kasa / Banka',f.date,f.sourceDocNo,f.accountName||'',`Aynı hareket ${g.length} kez yazılmış: ${f.type||f.direction} ${fmt(amtOf(f),f.accountCurrency)} (${f.direction}). Kasa ${fmt(amtOf(f)*(g.length-1),f.accountCurrency)} ${f.direction==='Giriş'?'fazla':'eksik'} görünüyor olabilir.`);});
+    // 2) Belgesi iptal edilmiş / silinmiş ama kasa hareketi duran
+    const live=new Set([...sales.map(x=>x.docNo),...(state.tradeMoves||[]).map(x=>x.docNo),...(state.purchases||[]).map(x=>x.docNo),...(state.expenses||[]).map(x=>x.docNo),...(state.customerMoves||[]).map(x=>x.sourceDocNo)].filter(Boolean));
+    const cancelled=new Set((state.cancelledDocuments||[]).map(x=>x.originalDocNo).filter(Boolean));
+    const cmIds=new Set((state.customerMoves||[]).map(x=>x.id));
+    fins.forEach(f=>{
+      if(f.sourceDocNo&&cancelled.has(f.sourceDocNo)&&!live.has(f.sourceDocNo))add('Kasa / Banka',f.date,f.sourceDocNo,f.accountName||'',`Belge iptal edilmiş ama kasa hareketi duruyor: ${f.type||f.direction} ${fmt(amtOf(f),f.accountCurrency)} (${f.direction}).`);
+      else if(f.sourceType==='cariManual'&&f.sourceId&&!cmIds.has(f.sourceId))add('Kasa / Banka',f.date,f.sourceDocNo,f.customer||f.accountName||'',`Bağlı cari hareketi silinmiş ama kasa hareketi duruyor: ${f.type||f.direction} ${fmt(amtOf(f),f.accountCurrency)} (${f.direction}).`);
+    });
+    // 3) Kasa / banka ödemesi olan satışın kasa hareketi yok
+    sales.forEach(s=>{(s.payments||[]).forEach(p=>{
+      if(!p.accountKey||['Açık Hesap','Altın / Ziynet'].includes(p.type))return;const a=accountByKey(p.accountKey);if(!a.account||!['Kasa','Banka'].includes(a.kind))return;
+      const has=fins.some(f=>`${f.accountKind}:${f.accountId}`===p.accountKey&&(f.saleId?f.saleId===s.id:f.sourceDocNo===s.docNo));
+      if(!has)add('Kasa / Banka',s.date,s.docNo,s.customerName||'',`Satışta ${p.type} ${money(Math.abs(Number(p.amount||0)))} var ama ${a.name} hareketi yok (kasaya işlenmemiş olabilir).`);
+    });});
+    // 4) Hesaptan ödenen ziynet / hurda / döviz işleminin kasa hareketi yok
+    (state.tradeMoves||[]).forEach(t=>{
+      if(!t.accountKey||t.sourceType==='saleScreenPurchase')return;const a=accountByKey(t.accountKey);if(!a.account||!['Kasa','Banka'].includes(a.kind))return;
+      if(!fins.some(f=>f.sourceDocNo===t.docNo))add('Kasa / Banka',t.date,t.docNo,t.customer||t.item||'',`${t.tradeType||'İşlem'} ${money(Number(t.totalTL||0))}: ${a.name} hareketi yok (kasaya işlenmemiş olabilir).`);
+    });
+    // 5) Kasa bakiyesi − hareket toplamı (açılış dışındaki her fark hareketsiz bakiye değişimidir)
+    const rows=(state.cashAccounts||[]).map(a=>{const mv=fins.filter(f=>f.accountKind==='Kasa'&&f.accountId===a.id).reduce((n,f)=>n+sgn(f)*amtOf(f),0);return {id:a.id,name:a.name||a.id,cur:String(a.currency||'TL').toUpperCase(),bal:Number(a.balance||0),mv,off:r2(Number(a.balance||0)-mv)};});
+    let prev={};try{prev=JSON.parse(localStorage.getItem(KASA_OFFSET_KEY_V8)||'{}')||{};}catch(_){prev={};}
+    const today=now().slice(0,10),snap={};
+    rows.forEach(r=>{const p=prev[r.id];r.prev=p&&p.day!==today?p:(p&&p.prevDay?{day:p.prevDay,off:p.prevOff}:null);snap[r.id]={day:today,off:r.off,prevDay:p&&p.day!==today?p.day:p?.prevDay,prevOff:p&&p.day!==today?p.off:p?.prevOff};
+      if(r.prev&&Math.abs(r.off-Number(r.prev.off||0))>0.01)add('Kasa / Banka',now(),'',r.name,`Kasa bakiyesi hareketsiz değişmiş: ${trDate(r.prev.day)} tarihinden bu yana bakiye ile hareketler arasındaki fark ${fmt(r.prev.off,r.cur)} → ${fmt(r.off,r.cur)} oldu (${fmt(r2(r.off-Number(r.prev.off||0)),r.cur)}).`);});
+    try{localStorage.setItem(KASA_OFFSET_KEY_V8,JSON.stringify(snap));}catch(_){}
+    const html=`<div class="card" style="margin-bottom:12px;padding:10px"><b>Kasa bakiyesi ile kasa hareketleri</b><div class="table-wrap" style="margin-top:6px">${v660SimpleTable(['Kasa','Bakiye','Hareket toplamı','Hareketsiz kısım (açılış)','Önceki kontrol'],rows.map(r=>[esc(r.name),fmt(r.bal,r.cur),fmt(r.mv,r.cur),`<b>${fmt(r.off,r.cur)}</b>`,r.prev?`${trDate(r.prev.day)}: ${fmt(r.prev.off,r.cur)}${Math.abs(r.off-Number(r.prev.off||0))>0.01?' <b style="color:#c0262d">DEĞİŞMİŞ</b>':' ✓ aynı'}`:'ilk kontrol']))}</div><div style="font-size:12px;margin-top:4px">"Hareketsiz kısım" açılış bakiyesinden gelir ve her gün <b>aynı kalmalıdır</b>. Değişirse kasa, hareket yazılmadan değişmiş demektir.</div></div>`;
+    return {issues,rows,html};
+  }
   function dataCheckReportV8(){
     const out=[],add=(kind,date,ref,name,problem)=>out.push({kind,date:date||'',ref:ref||'',name:name||'',problem});
     const tol=0.0005;
@@ -5922,12 +6000,13 @@ function stockSummaryView(){
       if(String(t.unit||'').toUpperCase()==='GR'&&mil>1000)add('Alış / satış',t.date,t.docNo,t.customer||t.item,`${t.tradeType||''} ${t.item||''}: milyem ${qty(mil)} (1000'den büyük olamaz).`);
       else if(String(t.unit||'').toUpperCase()==='GR'&&q>0&&h>q+tol)add('Alış / satış',t.date,t.docNo,t.customer||t.item,`${t.tradeType||''} ${t.item||''}: ${qty(q)} gram için ${qty(h)} HAS.`);
     });
+    const kasa=kasaLedgerCheckV8();kasa.issues.forEach(x=>add(x.kind,x.date,x.ref,x.name,x.problem));
     out.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
     const head=['Kaynak','Tarih','Belge / Kod','Kart / Cari','Sorun'];
     const body=out.map(r=>[esc(r.kind),r.date?trDate(r.date):'—',esc(r.ref||'—'),esc(r.name||'—'),`<span style="color:#c0262d;font-weight:600">${esc(r.problem)}</span>`]);
     const note=`<div class="notice" style="margin-bottom:10px">Bu rapor <b>yalnız okur</b>, hiçbir kaydı değiştirmez. Listelenen kayıtları kontrol edip gerekirse ilgili ekrandan siz düzeltin (cari hareketi: ekstrede satıra tıklayıp sil → doğru değerle yeniden girin; stok kartı: Tanımlamalar → Stok Kartı).</div>`;
-    const ok=`<div class="notice" style="border-color:#16803c;color:#16803c;font-weight:700">✓ Hatalı milyem / HAS girişi bulunamadı. (${(state.stockCardsMaster||[]).length} stok kartı, ${(state.openStocks||[]).filter(o=>o.period===state.activePeriod).length} açık stok, ${(state.customerMoves||[]).length} cari hareket tarandı.)</div>`;
-    return {title:'Veri Kontrol (Hatalı Giriş Taraması)',html:note+(out.length?`<div style="margin-bottom:8px;font-weight:700;color:#c0262d">${out.length} şüpheli kayıt bulundu.</div>${v660SimpleTable(head,body)}`:ok),csv:[head,...out.map(r=>[r.kind,r.date,r.ref,r.name,r.problem])]};
+    const ok=`<div class="notice" style="border-color:#16803c;color:#16803c;font-weight:700">✓ Hatalı milyem / HAS girişi, çift ya da eksik yazılmış kasa hareketi bulunamadı. (${(state.stockCardsMaster||[]).length} stok kartı, ${(state.openStocks||[]).filter(o=>o.period===state.activePeriod).length} açık stok, ${(state.customerMoves||[]).length} cari hareket tarandı.)</div>`;
+    return {title:'Veri Kontrol (Hatalı Giriş Taraması)',html:note+kasa.html+(out.length?`<div style="margin-bottom:8px;font-weight:700;color:#c0262d">${out.length} şüpheli kayıt bulundu.</div>${v660SimpleTable(head,body)}`:ok),csv:[head,...out.map(r=>[r.kind,r.date,r.ref,r.name,r.problem])]};
   }
   function personnelSalesReportV7(rows){
     const cfg=primSettingsV7(),map=new Map();

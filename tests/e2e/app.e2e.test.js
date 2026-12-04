@@ -198,6 +198,43 @@ test('döviz satırında Enter satır eklemez/silmez, işlemi tamamlamaya ilerle
   await p.context().close();
 });
 
+test('Pusula barkodlu stok KARŞILAŞTIR: Asil\'de fazla, Pusula\'da fazla ve gramı farklı ürünler listelenir; hiçbir stok değişmez', async () => {
+  const XLSX = require('xlsx');
+  const os = require('node:os'); const path = require('node:path'); const fs = require('node:fs');
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.context().close();
+  const st = fb.db.state;
+  const inStock = st.stocks.filter((x) => x.period === st.activePeriod && x.status !== 'Satıldı' && !x.specialV7 && x.source !== 'Özel Ürün' && x.barcode);
+  const missing = inStock[5], changed = inStock[7];
+  const rows = inStock.filter((x) => x !== missing).map((x) => [x.barcode, x.group || '', x.name || '', String(x.purity || ''), x === changed ? Number(x.amount || x.weight || 0) + 1 : Number(x.amount || x.weight || 0), '', 0, 0]);
+  rows.push(['YUZ0999999', 'YUZ', 'YÜZÜK', '14', 3.33, '', 0, 0]);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pusula-')), 'barkodlu.xlsx');
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['BARKODLU STOK LİSTESİ'], [], ['Barkod', 'Grup', 'Cins', 'Ayar', 'Gram', 'Has', 'Alış İşçilik', 'Satış İşçilik'], ...rows]), 'Stok');
+  XLSX.writeFile(wb, file);
+  const before = JSON.stringify(st.stocks.map((x) => [x.id, x.status, x.amount]));
+  p = await newDevice(browser, appUrl, fb);
+  await p.click('[data-go="stocks"]');
+  await p.click('#pusulaImportV7');
+  await p.selectOption('#piMode', 'barcodecmp');
+  assert.equal(await p.isVisible('#modalConfirm'), false, 'karşılaştırmada aktar düğmesi görünmemeli');
+  await p.setInputFiles('#piFile', file);
+  await p.waitForFunction(() => /KARŞILAŞTIRMA SONUCU/.test(document.getElementById('piResult').innerText), null, { timeout: 15000 });
+  const txt = await p.innerText('#piResult');
+  assert.match(txt, /Asil'de stokta, Pusula listesinde yok: 1 ürün/, txt.slice(0, 1500));
+  assert.ok(txt.includes(missing.barcode), 'Pusula listesinde olmayan barkod görünmeli');
+  assert.match(txt, /Pusula listesinde var, Asil'de stokta yok: 1 ürün/);
+  assert.match(txt, /YUZ0999999[\s\S]*Asil'de bu barkod yok/);
+  assert.match(txt, /Gramı farklı olan: 1 ürün/);
+  assert.ok(txt.includes(changed.barcode));
+  await p.click('#modalX');
+  await p.waitForTimeout(3000);
+  assert.equal(JSON.stringify(fb.db.state.stocks.map((x) => [x.id, x.status, x.amount])), before, 'karşılaştırma stokları değiştirmemeli');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('Pusula Excel stok yükleme eski stokları siler, yenilerini yükler', async () => {
   const XLSX = require('xlsx');
   const os = require('node:os'); const path = require('node:path'); const fs = require('node:fs');
@@ -2001,7 +2038,7 @@ test('veri kontrol raporu: temiz veride hata yok; 1000 üstü milyemli cari iade
     return p.evaluate(() => document.getElementById('prResult').innerText);
   };
   let txt = await open();
-  assert.match(txt, /Hatalı milyem \/ HAS girişi bulunamadı/, txt.slice(0, 400));
+  assert.match(txt, /Hatalı milyem \/ HAS girişi, çift ya da eksik yazılmış kasa hareketi bulunamadı/, txt.slice(0, 600));
   await p.context().close();
   const st = fb.db.state, now = new Date().toISOString();
   st.customers = [...(st.customers || []), { id: 'C-DC', name: 'DENEME CARİ', type: 'Müşteri' }];
@@ -2015,6 +2052,37 @@ test('veri kontrol raporu: temiz veride hata yok; 1000 üstü milyemli cari iade
   await p.waitForTimeout(800);
   const after = fb.db.state;
   assert.equal(after.customerMoves.find((m) => m.id === 'CM-DC').debit, 99.5, 'rapor veriyi değiştirmemeli');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('veri kontrol: kasa — çift yazılan, belgesi iptal edilip duran, satışta olup kasaya işlenmeyen hareket ve hareketsiz bakiye değişimi listelenir; veri değişmez', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.context().close();
+  const st = fb.db.state, now = new Date().toISOString(), cash = st.cashAccounts.find((a) => a.currency === 'TL');
+  const fm = (id, amt, doc, dir = 'Giriş', extra = {}) => ({ id, period: st.activePeriod, date: now, direction: dir, type: 'Nakit', accountKind: 'Kasa', accountId: cash.id, accountName: cash.name, amount: amt, accountAmount: amt, accountCurrency: 'TL', tlAmount: amt, sourceDocNo: doc, ...extra });
+  st.financeMoves = [fm('FIN-D1', 4321, 'ZS-9001'), fm('FIN-D2', 4321, 'ZS-9001'), fm('FIN-O1', 777, 'SAT-9002'), ...(st.financeMoves || [])];
+  st.tradeMoves = [{ id: 'TRD-9001', docNo: 'ZS-9001', period: st.activePeriod, date: now, tradeType: 'Ziynet Satış', side: 'Satış', item: 'ÇEYREK', quantity: 1, unit: 'ADET', totalTL: 4321, accountKey: 'Kasa:' + cash.id }, ...(st.tradeMoves || [])];
+  st.cancelledDocuments = [{ id: 'ARC-1', originalId: 'S-9002', originalDocNo: 'SAT-9002', type: 'SATIŞ', date: now }, ...(st.cancelledDocuments || [])];
+  st.sales = [{ id: 'S-9003', docNo: 'SAT-9003', period: st.activePeriod, date: now, customerName: 'NAKİT MÜŞTERİ', lines: [], payments: [{ type: 'Nakit', amount: 5555, nativeAmount: 5555, currency: 'TL', accountKey: 'Kasa:' + cash.id }] }, ...(st.sales || [])];
+  fb.db.state = st;
+  const sig = (fs) => JSON.stringify((fs || []).map((f) => [f.id, f.accountKind, f.accountId, f.direction, f.accountAmount]));
+  const before = sig(fb.db.state.financeMoves);
+  // Dünkü kontrolde "hareketsiz kısım" farklı kaydedilmiş gibi: bugün değişmiş görünmeli
+  const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  p = await newDevice(browser, appUrl, fb, { initScript: `try{localStorage.setItem('asil_kasa_hareket_farki_v8', JSON.stringify({ '${cash.id}': { day: '${y}', off: -999999 } }))}catch(e){}` });
+  await p.evaluate(() => document.querySelector('[data-route="reports"],[data-go="reports"]').click());
+  await p.click('[data-pusula-report="data_check"]'); await p.waitForTimeout(500);
+  const txt = await p.evaluate(() => document.getElementById('prResult').innerText);
+  assert.match(txt, /Aynı hareket 2 kez yazılmış/, txt.slice(0, 1500));
+  assert.match(txt, /ZS-9001/);
+  assert.match(txt, /SAT-9002[\s\S]*iptal edilmiş ama kasa hareketi duruyor/);
+  assert.match(txt, /SAT-9003[\s\S]*kasaya işlenmemiş olabilir/);
+  assert.match(txt, /Kasa bakiyesi hareketsiz değişmiş/);
+  assert.match(txt, /DEĞİŞMİŞ/);
+  await p.waitForTimeout(800);
+  assert.equal(sig(fb.db.state.financeMoves), before, 'rapor kasa hareketlerini değiştirmemeli');
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
