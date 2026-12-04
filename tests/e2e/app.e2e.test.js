@@ -387,7 +387,7 @@ test('sistem carileri: ziynet kârı KAR HESABI carisine bir kez yazılır, dön
   const b = await newDevice(browser, appUrl, fb);
   a.removeAllListeners('dialog'); a.on('dialog', (d) => d.accept(d.type() === 'prompt' ? '2026' : undefined));
   await a.click('[data-go="customers"]');
-  await a.click('#systemCariV7Btn');
+  await a.evaluate(() => document.getElementById('systemCariV7Btn').click());
   await a.click('#sysEnableV7');
   await a.waitForTimeout(500);
   await a.click('#modalX');
@@ -409,8 +409,8 @@ test('sistem carileri: ziynet kârı KAR HESABI carisine bir kez yazılır, dön
   assert.ok(Math.abs(Number(kar.hasBalance || 0) - ledger) < 1e-6, 'bakiye = hareket toplamı');
   // Dönem kapanışı
   await a.evaluate(() => document.querySelector('[data-route="customers"]')?.click());
-  await a.waitForSelector('#systemCariV7Btn');
-  await a.click('#systemCariV7Btn');
+  await a.waitForSelector('#systemCariV7Btn', { state: 'attached' });
+  await a.evaluate(() => document.getElementById('systemCariV7Btn').click());
   await a.click('#sysCloseV7');
   await a.waitForTimeout(6000);
   const st2 = fb.db.state;
@@ -843,7 +843,7 @@ test('cari temizleme listesi: işaretli cariler net HAS olarak düzeltme hesabı
   assert.ok(kalanBefore, 'bilançoda Kalan Sermaye okunmalı');
   const cashBefore = JSON.stringify(fb.db.state.cashAccounts.map((a) => [a.id, a.balance]));
   await p.evaluate(() => (document.querySelector('[data-route="customers"]') || document.querySelector('[data-go="customers"]')).click());
-  await p.click('#cariCleanupV7');
+  await p.click('.page-tools > summary'); await p.click('#cariCleanupV7');
   await p.setInputFiles('#ccFileV7', listFile);
   await p.waitForFunction(() => /1<\/b> cari temizlenecek/.test(document.getElementById('ccResultV7').innerHTML), null, { timeout: 10000 });
   await p.click('#modalConfirm');
@@ -1107,7 +1107,7 @@ test('cari işlem penceresi açıkken başka cihazdan veri gelse de kaydedilen t
   await a.check('#cmCounterEnabled'); await a.selectOption('#cmCounterUnit', 'HAS'); await a.waitForTimeout(200);
   await a.click('#cmCounterAmount'); await a.keyboard.press('Control+A'); await a.keyboard.type('16,837');
   // Bu sırada B (ör. fiyat panosu) buluta yazar; A'ya yeni veri gelir
-  await b.click('#darkThemeBtn'); await b.waitForTimeout(500); await b.click('#lightThemeBtn');
+  await b.click('.view-menu > summary'); await b.click('#darkThemeBtn'); await b.waitForTimeout(500); await b.click('.view-menu > summary').catch(() => {}); await b.evaluate(() => document.getElementById('lightThemeBtn').click());
   await a.waitForTimeout(8000);
   // A kaydeder
   await a.evaluate(() => document.getElementById('modalConfirm').click()); await a.waitForSelector('#cariSummarySave');
