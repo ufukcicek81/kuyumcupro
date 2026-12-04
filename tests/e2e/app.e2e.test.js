@@ -3318,6 +3318,69 @@ test('etiket ayarları: özel ürün etiket ayarları (yazı tipi, kalınlık, b
   await p.context().close();
 });
 
+test('menü sırası: sağ tıkla üst menü ve Ana Menü kutucukları taşınır, Diğer\'den üst menüye eklenir; sıra saklanır ve sıfırlanır', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  const order = () => p.$$eval('nav [data-menu-list="top"]', (bs) => bs.map((b) => b.dataset.menuKey));
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="stocks"]').click(); });
+  await p.waitForTimeout(300);
+  assert.deepEqual((await order()).slice(0, 3), ['dashboard', 'sales', 'customers']);
+  await p.click('nav [data-menu-key="sales"]', { button: 'right' });
+  await p.waitForSelector('#menuCtxV8');
+  await p.click('#menuCtxV8 [data-ctx="right"]');
+  await p.waitForTimeout(300);
+  assert.deepEqual((await order()).slice(0, 3), ['dashboard', 'customers', 'sales'], 'Satış bir sağa kaymalı');
+  // Diğer menüsündeki bir işlem üst menüye eklenir
+  await p.click('.more-nav > summary');
+  const moreKey = await p.$eval('.more-nav-panel [data-menu-list="more"]', (b) => b.dataset.menuKey);
+  await p.click(`.more-nav-panel [data-menu-key="${moreKey}"]`, { button: 'right' });
+  await p.click('#menuCtxV8 [data-ctx="addtop"]');
+  await p.waitForTimeout(300);
+  assert.equal((await order()).at(-1), moreKey, 'Diğer menüsündeki işlem üst menünün sonuna eklenmeli');
+  // Ana Menü kutucuğu en başa alınır
+  await p.evaluate(() => document.querySelector('[data-route="dashboard"]').click());
+  await p.waitForSelector('.home-tiles [data-menu-list="home"]');
+  await p.click('.home-tiles [data-menu-key="repairs"]', { button: 'right' });
+  await p.click('#menuCtxV8 [data-ctx="first"]');
+  await p.waitForTimeout(300);
+  assert.equal(await p.$eval('.home-tiles [data-menu-list="home"]', (b) => b.dataset.menuKey), 'repairs');
+  // Yeniden açınca sıra korunur
+  await p.reload(); await p.waitForSelector('nav [data-menu-list="top"]', { state: 'attached' });
+  assert.deepEqual((await order()).slice(0, 3), ['dashboard', 'customers', 'sales']);
+  // Varsayılana dön
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="stocks"]').click(); });
+  await p.waitForTimeout(300);
+  await p.click('.view-menu > summary'); await p.click('#menuOrderReset'); await p.waitForTimeout(300);
+  assert.deepEqual((await order()).slice(0, 3), ['dashboard', 'sales', 'customers']);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('boşta fiyat ekranı: süre dolunca fiyat panosu tüm ekranı kaplar; fare oynatınca Ana Menü açılır; açık pencere varken açılmaz', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb, { initScript: () => { try { localStorage.setItem('asil_idle_board_v8', '2'); } catch (e) {} } });
+  await p.evaluate(() => document.querySelector('.critical-alert-backdrop')?.remove());
+  await p.evaluate(() => document.querySelector('[data-route="stocks"]').click());
+  await p.waitForSelector('#idleBoardV8', { timeout: 8000 });
+  assert.match(await p.innerText('#idleBoardV8'), /fareyi oynatın/);
+  await p.mouse.move(50, 50); await p.mouse.move(300, 300);
+  await p.waitForSelector('#idleBoardV8', { state: 'detached', timeout: 3000 });
+  assert.equal(await p.evaluate(() => document.body.dataset.screen), 'dashboard', 'Ana Menü açılmalı');
+  // Tıklayınca da kapanır, alttaki düğmeye basılmaz
+  await p.waitForSelector('#idleBoardV8', { timeout: 8000 });
+  await p.mouse.click(5, 5);
+  await p.waitForSelector('#idleBoardV8', { state: 'detached', timeout: 3000 });
+  await p.waitForTimeout(800);
+  assert.equal(await p.evaluate(() => document.body.dataset.screen), 'dashboard');
+  assert.equal(await p.$('#modalRoot'), null, 'kapatan tıklama bir pencere açmamalı');
+  // Pencere açıkken açılmaz
+  await p.keyboard.press('F9'); await p.waitForSelector('#modalRoot');
+  await p.waitForTimeout(4000);
+  assert.equal(await p.$('#idleBoardV8'), null, 'açık pencere varken fiyat ekranı açılmamalı');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('Ürün Barkodlama menüsü: özel ürün, altın ürün ve etiket sekmeleri tek yerde', async () => {
   const fb = createFakeFirebase();
   const p = await newDevice(browser, appUrl, fb);
