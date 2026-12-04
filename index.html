@@ -508,7 +508,7 @@ body[data-theme="light"] .nav-search input{background:#f7f8fa;color:#18202a}body
 /* === V2.9 ASİL CANLI FİYAT ENTEGRASYONU === */
 /* Fiyat panosu: gün boyu açık kalacak büyük, okunaklı fiyat ekranı */
 .price-board{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:14px}
-.price-board:fullscreen{background:var(--bg);padding:24px;overflow:auto;border-radius:0}
+.price-board:fullscreen{background:var(--bg);padding:16px;overflow:hidden;border-radius:0;align-content:start}
 .pb-go-sales{display:none}.price-board:fullscreen .pb-head{grid-template-columns:minmax(220px,1.4fr) 1fr 1fr auto}.price-board:fullscreen .pb-go-sales{display:inline-flex;align-self:center}
 .pb-head{display:grid;grid-template-columns:minmax(220px,1.4fr) 1fr 1fr;gap:12px}
 .pb-status,.pb-has{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:12px 16px;display:flex;align-items:center;gap:12px}
@@ -962,8 +962,8 @@ body[data-ui-mode] .nav .ico{font-size:18px!important}
 .menu-ctx-v8 button{border:0;background:transparent;color:var(--text);text-align:left;padding:9px 10px;border-radius:7px;font-size:15px;cursor:pointer}
 .menu-ctx-v8 button:hover:not(:disabled){background:var(--gold);color:#141414}.menu-ctx-v8 button:disabled{opacity:.35;cursor:default}
 .menu-dragging{opacity:.45}
-.idle-board-v8{position:fixed;inset:0;z-index:9000;background:var(--bg,#0f1115);overflow:auto;padding:18px;cursor:none}
-.idle-board-v8 .price-board{min-height:calc(100vh - 80px)}
+.idle-board-v8{position:fixed;inset:0;z-index:9000;background:var(--bg,#0f1115);overflow:hidden;padding:12px;cursor:none}
+.idle-board-v8 .price-board{padding:12px}
 .idle-board-hint{text-align:center;color:var(--muted);font-size:14px;margin-top:8px}
 /* Kart görünümlü düğmeler (ör. Raporlar menüsü): tarayıcının varsayılan siyah yazısı karanlık temada okunmuyordu */
 button.card{color:var(--text)}
@@ -2419,8 +2419,8 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
     const o=document.createElement('div');o.id='idleBoardV8';o.className='idle-board-v8';
     o.innerHTML=`<div class="price-board">${priceBoardInnerV7()}</div><div class="idle-board-hint">Devam etmek için fareyi oynatın ya da tıklayın</div>`;
     o.querySelector('.pb-go-sales')?.remove();
-    document.body.appendChild(o);idleMouseV8=null;
-    o.refresh=setInterval(()=>{const b=o.querySelector('.price-board');if(b){b.innerHTML=priceBoardInnerV7();b.querySelector('.pb-go-sales')?.remove();}},5000);
+    document.body.appendChild(o);idleMouseV8=null;fitIdleBoardV8(o);
+    o.refresh=setInterval(()=>{const b=o.querySelector('.price-board');if(b){b.innerHTML=priceBoardInnerV7();b.querySelector('.pb-go-sales')?.remove();fitIdleBoardV8(o);}},5000);
   }
   function idleBoardHideV8(){
     const o=document.getElementById('idleBoardV8');if(!o)return false;clearInterval(o.refresh);o.remove();idleTouchV8();idleSwallowUntilV8=Date.now()+700;
@@ -2849,7 +2849,21 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
         </div>
       </div>`;
   }
-  function updatePriceBoardV7(){const el=document.getElementById('priceBoard');if(el)el.innerHTML=priceBoardInnerV7();}
+  function updatePriceBoardV7(){const el=document.getElementById('priceBoard');if(el){el.innerHTML=priceBoardInnerV7();if(document.fullscreenElement===el)fitPriceBoardV8(el);}}
+  /* Fiyat panosunu (tam ekran / boşta ekranı) ekrana sığdırır: içerik ekrandan büyükse küçültür, küçükse büyütür (en çok 1,6 kat). */
+  function fitPriceBoardV8(board,availH,availW){
+    if(!board)return;const kids=[...board.children].filter(k=>k.classList.contains('pb-head')||k.classList.contains('pb-grid'));if(!kids.length)return;
+    kids.forEach(k=>{k.style.zoom='';});
+    const cs=getComputedStyle(board),padV=parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom),padH=parseFloat(cs.paddingLeft)+parseFloat(cs.paddingRight),gap=parseFloat(cs.rowGap)||0;
+    const H=availH??board.clientHeight,W=availW??board.clientWidth;
+    const need=()=>kids.reduce((n,k)=>n+k.getBoundingClientRect().height,0)+gap*(kids.length-1);
+    let z=Math.min(1.6,(H-padV)/Math.max(1,need()),(W-padH)/Math.max(1,Math.max(...kids.map(k=>k.scrollWidth))));
+    if(!(z>0))return;kids.forEach(k=>{k.style.zoom=String(z);});
+    for(let i=0;i<3;i++){const n=need();if(n<=H-padV+1)break;z*=(H-padV)/n*0.99;kids.forEach(k=>{k.style.zoom=String(z);});}
+  }
+  document.addEventListener('fullscreenchange',()=>{const el=document.getElementById('priceBoard');if(!el)return;if(document.fullscreenElement===el)setTimeout(()=>fitPriceBoardV8(el),60);else [...el.children].forEach(k=>{k.style.zoom='';});});
+  window.addEventListener('resize',()=>{const el=document.getElementById('priceBoard');if(el&&document.fullscreenElement===el)fitPriceBoardV8(el);const o=document.getElementById('idleBoardV8');if(o)fitIdleBoardV8(o);});
+  function fitIdleBoardV8(o){const b=o.querySelector('.price-board'),hint=o.querySelector('.idle-board-hint');if(!b)return;const cs=getComputedStyle(o);fitPriceBoardV8(b,window.innerHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-(hint?hint.getBoundingClientRect().height+8:0),window.innerWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight));}
   const canEditPriceScreenV7=()=>{const u=state.currentUser;return u?.role==='Yönetici'||u?.permissions?.canChangePrice===true;};
   // Fiyat ekranı ayarları (işçilik, döviz farkı, hurda, HAS düzeltmesi, K. Kartı oranı) programdan düzenlenir ve
   // fiyat ekranının kendi kaydına yazılır: tek ayar, iki ekran aynı fiyatı gösterir.
