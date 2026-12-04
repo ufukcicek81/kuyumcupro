@@ -198,6 +198,43 @@ test('döviz satırında Enter satır eklemez/silmez, işlemi tamamlamaya ilerle
   await p.context().close();
 });
 
+test('Pusula barkodlu stok KARŞILAŞTIR: Asil\'de fazla, Pusula\'da fazla ve gramı farklı ürünler listelenir; hiçbir stok değişmez', async () => {
+  const XLSX = require('xlsx');
+  const os = require('node:os'); const path = require('node:path'); const fs = require('node:fs');
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.context().close();
+  const st = fb.db.state;
+  const inStock = st.stocks.filter((x) => x.period === st.activePeriod && x.status !== 'Satıldı' && !x.specialV7 && x.source !== 'Özel Ürün' && x.barcode);
+  const missing = inStock[5], changed = inStock[7];
+  const rows = inStock.filter((x) => x !== missing).map((x) => [x.barcode, x.group || '', x.name || '', String(x.purity || ''), x === changed ? Number(x.amount || x.weight || 0) + 1 : Number(x.amount || x.weight || 0), '', 0, 0]);
+  rows.push(['YUZ0999999', 'YUZ', 'YÜZÜK', '14', 3.33, '', 0, 0]);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pusula-')), 'barkodlu.xlsx');
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['BARKODLU STOK LİSTESİ'], [], ['Barkod', 'Grup', 'Cins', 'Ayar', 'Gram', 'Has', 'Alış İşçilik', 'Satış İşçilik'], ...rows]), 'Stok');
+  XLSX.writeFile(wb, file);
+  const before = JSON.stringify(st.stocks.map((x) => [x.id, x.status, x.amount]));
+  p = await newDevice(browser, appUrl, fb);
+  await p.click('[data-go="stocks"]');
+  await p.click('#pusulaImportV7');
+  await p.selectOption('#piMode', 'barcodecmp');
+  assert.equal(await p.isVisible('#modalConfirm'), false, 'karşılaştırmada aktar düğmesi görünmemeli');
+  await p.setInputFiles('#piFile', file);
+  await p.waitForFunction(() => /KARŞILAŞTIRMA SONUCU/.test(document.getElementById('piResult').innerText), null, { timeout: 15000 });
+  const txt = await p.innerText('#piResult');
+  assert.match(txt, /Asil'de stokta, Pusula listesinde yok: 1 ürün/, txt.slice(0, 1500));
+  assert.ok(txt.includes(missing.barcode), 'Pusula listesinde olmayan barkod görünmeli');
+  assert.match(txt, /Pusula listesinde var, Asil'de stokta yok: 1 ürün/);
+  assert.match(txt, /YUZ0999999[\s\S]*Asil'de bu barkod yok/);
+  assert.match(txt, /Gramı farklı olan: 1 ürün/);
+  assert.ok(txt.includes(changed.barcode));
+  await p.click('#modalX');
+  await p.waitForTimeout(3000);
+  assert.equal(JSON.stringify(fb.db.state.stocks.map((x) => [x.id, x.status, x.amount])), before, 'karşılaştırma stokları değiştirmemeli');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('Pusula Excel stok yükleme eski stokları siler, yenilerini yükler', async () => {
   const XLSX = require('xlsx');
   const os = require('node:os'); const path = require('node:path'); const fs = require('node:fs');

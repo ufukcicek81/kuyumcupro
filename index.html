@@ -4649,6 +4649,34 @@ function stockSummaryView(){
     }
     return out;
   }
+  /* Pusula barkodlu stok listesi ile programdaki barkodlu stokların karşılaştırması (yalnız okur). */
+  function barcodeCompareHtmlV8(items,period){
+    const key=v=>String(v||'').toLocaleUpperCase('tr-TR').replace(/\s+/g,'');
+    const ayarName=pu=>{pu=Number(pu||0);return pu===333?'8 K':pu===417?'10 K':pu===585?'14 K':pu===916?'22 K':pu===995?'24 K':pu===300?'14 K DÜŞÜK':pu?String(pu):'—';};
+    const all=(state.stocks||[]).filter(x=>x.period===period&&!isSpecialStockV7(x));
+    const asilIn=all.filter(x=>!['Satıldı','Silindi'].includes(x.status));
+    const byKey=new Map();all.forEach(x=>{[x.barcode,x.code].forEach(k=>{k=key(k);if(k&&!byKey.has(k))byKey.set(k,x);});});
+    const pKeys=new Set();items.forEach(x=>{[x.barcode,x.code].forEach(k=>{k=key(k);if(k)pKeys.add(k);});});
+    const onlyAsil=asilIn.filter(x=>!pKeys.has(key(x.barcode))&&!pKeys.has(key(x.code)));
+    const onlyPusula=[],gramDiff=[];
+    items.forEach(x=>{const a=byKey.get(key(x.barcode))||byKey.get(key(x.code));
+      if(!a||['Satıldı','Silindi'].includes(a.status))onlyPusula.push({x,a});
+      else if(Math.abs(stockAmount(a)-Number(x.amount||0))>0.005)gramDiff.push({x,a});});
+    const tot={};const addT=(pu,side,g,h)=>{const n=ayarName(pu),t=tot[n]||(tot[n]={pc:0,pg:0,ph:0,ac:0,ag:0,ah:0});t[side+'c']+=1;t[side+'g']+=g;t[side+'h']+=h;};
+    items.forEach(x=>addT(x.purity,'p',Number(x.amount||0),Number(x.hasWeight||0)));asilIn.forEach(x=>addT(x.purity,'a',stockAmount(x),stockHas(x)));
+    const tb=(head,rows)=>`<div class="table-wrap"><table class="table" style="min-width:0"><thead><tr>${head}</tr></thead><tbody>${rows||'<tr><td colspan="9" class="muted">Yok</td></tr>'}</tbody></table></div>`;
+    const red=t=>`<span style="color:#c0262d;font-weight:700">${t}</span>`;
+    const totRows=Object.entries(tot).map(([n,t])=>{const d=Math.abs(t.pc-t.ac)>0||Math.abs(t.pg-t.ag)>0.005;return `<tr><td><b>${esc(n)}</b></td><td class="num">${t.pc}</td><td class="num">${qty(t.pg)}</td><td class="num">${t.ac}</td><td class="num">${qty(t.ag)}</td><td class="num">${d?red((t.ac-t.pc>0?'+':'')+(t.ac-t.pc)+' adet · '+(t.ag-t.pg>0?'+':'')+qty(Math.round((t.ag-t.pg)*1000)/1000)+' gr'):'✓'}</td></tr>`;}).join('');
+    const sum=(arr,f)=>qty(Math.round(arr.reduce((n,y)=>n+f(y),0)*1000)/1000);
+    return `<div class="notice" style="margin:8px 0;border-color:#16803c"><b>KARŞILAŞTIRMA SONUCU</b> (hiçbir kayıt değiştirilmedi) · Pusula: <b>${items.length}</b> ürün · Asil stokta: <b>${asilIn.length}</b> ürün</div>
+      <div style="margin-top:6px"><b>Ayar toplamları</b></div>${tb('<th>Ayar</th><th class="num">Pusula adet</th><th class="num">Pusula gr</th><th class="num">Asil adet</th><th class="num">Asil gr</th><th class="num">Fark (Asil − Pusula)</th>',totRows)}
+      <div style="margin-top:10px"><b>${red(`Asil'de stokta, Pusula listesinde yok: ${onlyAsil.length} ürün · ${sum(onlyAsil,stockAmount)} gr`)}</b> <span class="muted">(Pusula'da satılmış / silinmiş, Asil'de satışı girilmemiş olabilir)</span></div>
+      ${tb('<th>Barkod</th><th>Ürün</th><th>Ayar</th><th class="num">Gram</th><th class="num">HAS</th><th>Giriş</th><th>Kaynak</th>',onlyAsil.map(x=>`<tr><td><b>${esc(x.barcode||x.code||'')}</b></td><td>${esc(x.name||'')}</td><td>${esc(ayarName(x.purity))}</td><td class="num">${qty(stockAmount(x))}</td><td class="num">${qty(stockHas(x))}</td><td>${x.entryDate?esc(trDate(x.entryDate)):'—'}</td><td>${esc(x.purchaseDocNo||x.source||x.returnedByDocNo||'')}</td></tr>`).join(''))}
+      <div style="margin-top:10px"><b>${red(`Pusula listesinde var, Asil'de stokta yok: ${onlyPusula.length} ürün · ${sum(onlyPusula,y=>Number(y.x.amount||0))} gr`)}</b> <span class="muted">(Asil'de satılmış ya da hiç girilmemiş olabilir)</span></div>
+      ${tb('<th>Barkod</th><th>Ürün</th><th>Ayar</th><th class="num">Gram</th><th>Asil\'deki durumu</th>',onlyPusula.map(({x,a})=>`<tr><td><b>${esc(x.barcode||x.code||'')}</b></td><td>${esc(x.name||'')}</td><td>${esc(ayarName(x.purity))}</td><td class="num">${qty(x.amount)}</td><td>${a?esc(`${a.status}${a.saleDate?' · '+trDate(a.saleDate):''}${a.saleTo?' · '+a.saleTo:''}`):'Asil\'de bu barkod yok'}</td></tr>`).join(''))}
+      <div style="margin-top:10px"><b>Gramı farklı olan: ${gramDiff.length} ürün</b></div>
+      ${tb('<th>Barkod</th><th>Ürün</th><th class="num">Pusula gr</th><th class="num">Asil gr</th>',gramDiff.map(({x,a})=>`<tr><td><b>${esc(x.barcode||x.code||'')}</b></td><td>${esc(x.name||'')}</td><td class="num">${qty(x.amount)}</td><td class="num">${qty(stockAmount(a))}</td></tr>`).join(''))}`;
+  }
   function openPusulaImportV7(){
     if(!v5Guard('canManageDefinitions','Pusula aktarımı için tanımlama yetkisi gerekir'))return;
     if(!window.AsilPusulaImport)return toast('İçe aktarma modülü yüklenemedi','err');
@@ -4656,7 +4684,7 @@ function stockSummaryView(){
     const ctx={rows:null,sheets:[],wb:null,detect:null,result:null,balanceCols:{}};
     modal('Pusula\'dan Excel Aktarım',`<div class="form-grid">
       <div class="notice span-4" id="piNotice"></div>
-      <div class="labelled span-2"><label>Aktarılacak veri</label><select id="piMode" class="select"><option value="barcode">Barkodlu stoklar</option><option value="open">Barkodsuz stok + hurda + kasa (Pusula stok özeti)</option><option value="special">Özel ürünler (gümüş, saat, pırlanta, tesbih…)</option><option value="cari">Güncel cari bakiyeleri</option></select></div>
+      <div class="labelled span-2"><label>Aktarılacak veri</label><select id="piMode" class="select"><option value="barcode">Barkodlu stoklar</option><option value="barcodecmp">Barkodlu stokları KARŞILAŞTIR (hiçbir şeyi değiştirmez)</option><option value="open">Barkodsuz stok + hurda + kasa (Pusula stok özeti)</option><option value="special">Özel ürünler (gümüş, saat, pırlanta, tesbih…)</option><option value="cari">Güncel cari bakiyeleri</option></select></div>
       <div class="labelled span-2"><label>Pusula Excel dosyası (.xlsx, .xls, .csv)</label><input id="piFile" type="file" class="input" accept=".xlsx,.xls,.csv"></div>
       <div class="labelled span-2" id="piSheetWrap" style="display:none"><label>Sayfa</label><select id="piSheet" class="select"></select></div>
       <div class="span-4" id="piCariOpts" style="display:none"><div class="form-grid">
@@ -4671,6 +4699,7 @@ function stockSummaryView(){
       <div class="span-4" id="piResult"><div class="muted">Dosya seçin. Sütunlar otomatik tanınır; tanınmayanı aşağıda elle seçebilirsiniz.</div></div>
     </div>`,async()=>{
       const r=ctx.result,mode=document.getElementById('piMode').value;
+      if(mode==='barcodecmp'){closeModal();return;}
       if(mode==='open'&&ctx.summary){
         const sm=ctx.summary,sc=document.getElementById('piScrap').checked,ca=document.getElementById('piCash').checked;
         if(!sm.open.length)return toast('Stok özetinde açık stok bulunamadı','err');
@@ -4722,10 +4751,13 @@ function stockSummaryView(){
     const modeEl=document.getElementById('piMode'),fileEl=document.getElementById('piFile'),sheetEl=document.getElementById('piSheet'),out=document.getElementById('piResult');
     const notice=()=>{
       const m=modeEl.value;
+      const cb=document.getElementById('modalConfirm');if(cb)cb.style.display=m==='barcodecmp'?'none':'';
       document.getElementById('piCariOpts').style.display=m==='cari'?'':'none';
       document.getElementById('piSummaryOpts').style.display=m==='open'?'':'none';
       if(m!=='barcode')document.getElementById('piForceWrap').style.display='none';
-      document.getElementById('piNotice').innerHTML=m==='cari'
+      document.getElementById('piNotice').innerHTML=m==='barcodecmp'
+        ?'<b>Karşılaştırma:</b> Pusula\'dan alınan barkodlu stok listesi programdaki barkodlu stoklarla barkod barkod karşılaştırılır. <b>Hiçbir kayıt değiştirilmez</b>, aktarım yapılmaz.'
+        :m==='cari'
         ?'<b>Cari bakiyeleri:</b> Excel\'deki her carinin bakiyesi Excel\'deki değere eşitlenir; fark "DEVİR / AÇILIŞ" hareketi olarak yazılır. Bulunamayan cari yeni açılır. Cari kartları silinmez. Aktarımdan önce otomatik yedek alınır.'
         :m==='special'
         ?`<b>Özel ürünler:</b> Onaylanınca <b>${period}</b> dönemindeki özel ürünler (altın dışı barkodlu ürünler) silinir ve Excel'dekiler yüklenir. Maliyet ve satış fiyatları TL/USD/HAS cinsinden saklanır; satışta o günün kuruyla TL'ye çevrilir. Altın barkodlu stoklara dokunulmaz.`
@@ -4737,7 +4769,7 @@ function stockSummaryView(){
     const rebuild=()=>{
       if(!ctx.rows)return;
       if(modeEl.value==='open'&&ctx.summary){renderSummary();return;}
-      const mode=modeEl.value,d=ctx.detect,fields=P.MODES[mode==='special'?'barcode':mode],isCari=mode==='cari',isB=mode==='barcode',isSp=mode==='special';
+      const cmp=modeEl.value==='barcodecmp',mode=cmp?'barcode':modeEl.value,d=ctx.detect,fields=P.MODES[mode==='special'?'barcode':mode],isCari=mode==='cari',isB=mode==='barcode',isSp=mode==='special';
       if(isCari){ctx.result=P.buildCariBalances(ctx.rows,d.headerIndex,d.mapping,ctx.balanceCols,{positiveIsDebt:document.getElementById('piSign').value==='debt'});ctx.cariMatches=matchCarisForImportV7(ctx.result.customers);}
       else{
         const groupNames={};state.stocks.forEach(x=>{if(x.group&&x.category&&x.category!==x.group)groupNames[x.group]=x.category;});
@@ -4769,13 +4801,14 @@ function stockSummaryView(){
         summary=`<b>Yüklenecek:</b> ${items.length} özel ürün · <b>Silinecek:</b> ${pusulaOldCountV7('special',period)} eski özel ürün<br><b>Maliyet:</b> ${fm(r.totals.cost)} ${Object.keys(r.fileTotals.cost).length?(same(r.totals.cost,r.fileTotals.cost)?'✓ Pusula toplamıyla aynı':'<span style="color:var(--red,#c33)">✗ Pusula: '+fm(r.fileTotals.cost)+'</span>'):''}<br><b>Satış:</b> ${fm(r.totals.sale)} ${Object.keys(r.fileTotals.sale).length?(same(r.totals.sale,r.fileTotals.sale)?'✓ Pusula toplamıyla aynı':'<span style="color:var(--red,#c33)">✗ Pusula: '+fm(r.fileTotals.sale)+'</span>'):''}${fx.length?`<br><span class="muted">Satış birimi grup ara toplamlarından düzeltildi: ${fx.length} grup${amb.length?` (${amb.length} grupta birden fazla eşleşme olası: ${amb.map(f=>esc(f.group)).join(', ')})`:''}</span>`:''}${un.length?`<br><span style="color:var(--red,#c33)">Çözülemeyen: ${un.map(u=>esc(u.group)).join(', ')} — bu gruptaki fiyatları ürün kartından kontrol edin.</span>`:''}`;
       }else{
         const totGram=items.reduce((n,x)=>n+Number(x.amount||0),0),totHas=items.reduce((n,x)=>n+Number(x.hasWeight||0),0);
-        summary=`<b>Yüklenecek:</b> ${items.length} stok${isB?` · ${qty(totGram)} gr`:''} · ${qty(totHas)} HAS · <b>Silinecek:</b> ${pusulaOldCountV7(mode,period)} eski stok`;
+        summary=cmp?`<b>Pusula dosyasında:</b> ${items.length} ürün · ${qty(totGram)} gr · ${qty(totHas)} HAS`:`<b>Yüklenecek:</b> ${items.length} stok${isB?` · ${qty(totGram)} gr`:''} · ${qty(totHas)} HAS · <b>Silinecek:</b> ${pusulaOldCountV7(mode,period)} eski stok`;
       }
       const issues=r.errors.concat(r.warnings);
       out.innerHTML=(ctx.problems.length?`<div class="notice" style="margin:8px 0;border-color:var(--red,#c33);color:var(--red,#c33)"><b>⚠ DOSYA EKSİK GÖRÜNÜYOR</b><br>${ctx.problems.map(esc).join('<br>')}<br>Bu dosyayla aktarım yapılırsa eksik ürünler programdan silinir. Pusula'dan listeyi tam olarak yeniden alın.</div>`:'')+`<div class="notice" style="margin:8px 0"><b>Başlık satırı:</b> ${d.headerIndex>=0?(d.headerIndex+1)+'. satır':'bulunamadı'} · ${summary}${r.errors.length?` · <span style="color:var(--red,#c33)"><b>${r.errors.length} hatalı satır atlanacak</b></span>`:''}</div>
         <details ${d.headerIndex<0||!items.length||(isCari&&!Object.keys(ctx.balanceCols).length)?'open':''}><summary style="cursor:pointer;font-weight:700;margin:6px 0">Sütun eşleştirme</summary><div class="form-grid">${mapHtml}</div></details>
         <div style="margin-top:8px"><b>Önizleme</b> (ilk ${prev.length})</div><div class="table-wrap"><table class="table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
         ${issues.length?`<details style="margin-top:8px"><summary style="cursor:pointer">Uyarılar / hatalar (${issues.length})</summary><div class="muted" style="max-height:160px;overflow:auto">${issues.slice(0,200).map(x=>`${x.line}. satır: ${esc(x.message)}`).join('<br>')}</div></details>`:''}`;
+      if(cmp)out.insertAdjacentHTML('afterbegin',barcodeCompareHtmlV8(items,period));
       out.querySelectorAll('[data-pi-field]').forEach(sel=>sel.addEventListener('change',()=>{const v=sel.value;if(v==='')delete ctx.detect.mapping[sel.dataset.piField];else ctx.detect.mapping[sel.dataset.piField]=Number(v);if(modeEl.value==='cari')Object.keys(ctx.balanceCols).forEach(k=>{if(Object.values(ctx.detect.mapping).includes(Number(k)))delete ctx.balanceCols[k];});rebuild();}));
       out.querySelectorAll('[data-pi-bal-unit]').forEach(sel=>sel.addEventListener('change',()=>{const i=sel.dataset.piBalUnit;if(!sel.value)delete ctx.balanceCols[i];else ctx.balanceCols[i]={unit:sel.value,sign:Number(out.querySelector(`[data-pi-bal-sign="${i}"]`).value)||1};rebuild();}));
       out.querySelectorAll('[data-pi-bal-sign]').forEach(sel=>sel.addEventListener('change',()=>{const i=sel.dataset.piBalSign;if(ctx.balanceCols[i]){ctx.balanceCols[i].sign=Number(sel.value)||1;rebuild();}}));
@@ -4789,7 +4822,7 @@ function stockSummaryView(){
         <div style="margin-top:8px"><b>Hurda</b></div>${tb('<th>Hurda</th><th class="num">Milyem</th><th class="num">Gram</th><th class="num">Has</th>',sm.scrap.map(x=>`<tr><td>${esc(x.name)}</td><td class="num">${qty(x.milyem)}</td><td class="num">${qty(x.amount)}</td><td class="num">${qty(x.hasWeight)}</td></tr>`).join(''))}
         <div style="margin-top:8px"><b>Kasa</b></div>${tb('<th>Döviz</th><th class="num">Programda</th><th class="num">Pusula</th>',cashRows)}`;
     };
-    const redetect=()=>{if(modeEl.value==='open'&&ctx.summary){renderSummary();return;}ctx.detect=P.detect(ctx.rows,modeEl.value==='special'?'barcode':modeEl.value);ctx.balanceCols=modeEl.value==='cari'?P.detectBalances(ctx.detect.headers,ctx.detect.mapping):{};rebuild();};
+    const redetect=()=>{if(modeEl.value==='open'&&ctx.summary){renderSummary();return;}ctx.detect=P.detect(ctx.rows,modeEl.value==='special'||modeEl.value==='barcodecmp'?'barcode':modeEl.value);ctx.balanceCols=modeEl.value==='cari'?P.detectBalances(ctx.detect.headers,ctx.detect.mapping):{};rebuild();};
     const readSheet=()=>{
       const ws=ctx.wb.Sheets[sheetEl.value||ctx.sheets[0]];
       ctx.rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
