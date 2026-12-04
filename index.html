@@ -5887,6 +5887,51 @@ function stockSummaryView(){
   }
   /* VERİ KONTROL: yalnız okur, hiçbir kaydı değiştirmez. Stok kartları, açık stoklar, barkodlu stoklar ve
      cari altın / hurda / iade hareketlerinde imkânsız ya da şüpheli milyem / HAS değerlerini listeler. */
+  /* KASA / BANKA KONTROLÜ (yalnız okur): kasa bakiyesi ile kasa hareketlerinin toplamı, çift yazılmış hareket,
+     belgesi silinmiş ama kasada duran hareket, kasa hareketi olmayan satış / alış-satış. Hiçbir kaydı değiştirmez. */
+  const KASA_OFFSET_KEY_V8='asil_kasa_hareket_farki_v8';
+  function kasaLedgerCheckV8(){
+    const issues=[],add=(kind,date,ref,name,problem)=>issues.push({kind,date,ref,name,problem});
+    const fins=(state.financeMoves||[]).filter(f=>f&&(f.accountKind==='Kasa'||f.accountKind==='Banka'));
+    const amtOf=f=>Number(f.accountAmount??f.amount??0),sgn=f=>f.direction==='Giriş'?1:-1,r2=v=>Math.round(Number(v||0)*100)/100;
+    const fmt=(v,c)=>String(c||'TL').toUpperCase()==='TL'?money(v):`${qty(v)} ${c}`;
+    // 1) Çift yazılmış olabilecek hareket: aynı hesap, yön, tutar, belge, tür ve aynı dakika
+    const groups=new Map();
+    fins.forEach(f=>{if(!f.sourceDocNo)return;const k=[f.accountKind,f.accountId,f.direction,r2(amtOf(f)),f.sourceDocNo,f.type||'',String(f.date||'').slice(0,16)].join('|');const g=groups.get(k)||[];g.push(f);groups.set(k,g);});
+    const sales=state.sales||[];
+    groups.forEach(g=>{if(g.length<2)return;const f=g[0];
+      const sale=sales.find(s=>s.id===f.saleId||s.docNo===f.sourceDocNo);
+      if(sale){const same=(sale.payments||[]).filter(p=>p.accountKey===`${f.accountKind}:${f.accountId}`&&Math.abs(Math.abs(Number(p.nativeAmount??p.amount??0))-amtOf(f))<0.01).length;if(same>=g.length)return;}
+      add('Kasa / Banka',f.date,f.sourceDocNo,f.accountName||'',`Aynı hareket ${g.length} kez yazılmış: ${f.type||f.direction} ${fmt(amtOf(f),f.accountCurrency)} (${f.direction}). Kasa ${fmt(amtOf(f)*(g.length-1),f.accountCurrency)} ${f.direction==='Giriş'?'fazla':'eksik'} görünüyor olabilir.`);});
+    // 2) Belgesi iptal edilmiş / silinmiş ama kasa hareketi duran
+    const live=new Set([...sales.map(x=>x.docNo),...(state.tradeMoves||[]).map(x=>x.docNo),...(state.purchases||[]).map(x=>x.docNo),...(state.expenses||[]).map(x=>x.docNo),...(state.customerMoves||[]).map(x=>x.sourceDocNo)].filter(Boolean));
+    const cancelled=new Set((state.cancelledDocuments||[]).map(x=>x.originalDocNo).filter(Boolean));
+    const cmIds=new Set((state.customerMoves||[]).map(x=>x.id));
+    fins.forEach(f=>{
+      if(f.sourceDocNo&&cancelled.has(f.sourceDocNo)&&!live.has(f.sourceDocNo))add('Kasa / Banka',f.date,f.sourceDocNo,f.accountName||'',`Belge iptal edilmiş ama kasa hareketi duruyor: ${f.type||f.direction} ${fmt(amtOf(f),f.accountCurrency)} (${f.direction}).`);
+      else if(f.sourceType==='cariManual'&&f.sourceId&&!cmIds.has(f.sourceId))add('Kasa / Banka',f.date,f.sourceDocNo,f.customer||f.accountName||'',`Bağlı cari hareketi silinmiş ama kasa hareketi duruyor: ${f.type||f.direction} ${fmt(amtOf(f),f.accountCurrency)} (${f.direction}).`);
+    });
+    // 3) Kasa / banka ödemesi olan satışın kasa hareketi yok
+    sales.forEach(s=>{(s.payments||[]).forEach(p=>{
+      if(!p.accountKey||['Açık Hesap','Altın / Ziynet'].includes(p.type))return;const a=accountByKey(p.accountKey);if(!a.account||!['Kasa','Banka'].includes(a.kind))return;
+      const has=fins.some(f=>`${f.accountKind}:${f.accountId}`===p.accountKey&&(f.saleId?f.saleId===s.id:f.sourceDocNo===s.docNo));
+      if(!has)add('Kasa / Banka',s.date,s.docNo,s.customerName||'',`Satışta ${p.type} ${money(Math.abs(Number(p.amount||0)))} var ama ${a.name} hareketi yok (kasaya işlenmemiş olabilir).`);
+    });});
+    // 4) Hesaptan ödenen ziynet / hurda / döviz işleminin kasa hareketi yok
+    (state.tradeMoves||[]).forEach(t=>{
+      if(!t.accountKey||t.sourceType==='saleScreenPurchase')return;const a=accountByKey(t.accountKey);if(!a.account||!['Kasa','Banka'].includes(a.kind))return;
+      if(!fins.some(f=>f.sourceDocNo===t.docNo))add('Kasa / Banka',t.date,t.docNo,t.customer||t.item||'',`${t.tradeType||'İşlem'} ${money(Number(t.totalTL||0))}: ${a.name} hareketi yok (kasaya işlenmemiş olabilir).`);
+    });
+    // 5) Kasa bakiyesi − hareket toplamı (açılış dışındaki her fark hareketsiz bakiye değişimidir)
+    const rows=(state.cashAccounts||[]).map(a=>{const mv=fins.filter(f=>f.accountKind==='Kasa'&&f.accountId===a.id).reduce((n,f)=>n+sgn(f)*amtOf(f),0);return {id:a.id,name:a.name||a.id,cur:String(a.currency||'TL').toUpperCase(),bal:Number(a.balance||0),mv,off:r2(Number(a.balance||0)-mv)};});
+    let prev={};try{prev=JSON.parse(localStorage.getItem(KASA_OFFSET_KEY_V8)||'{}')||{};}catch(_){prev={};}
+    const today=now().slice(0,10),snap={};
+    rows.forEach(r=>{const p=prev[r.id];r.prev=p&&p.day!==today?p:(p&&p.prevDay?{day:p.prevDay,off:p.prevOff}:null);snap[r.id]={day:today,off:r.off,prevDay:p&&p.day!==today?p.day:p?.prevDay,prevOff:p&&p.day!==today?p.off:p?.prevOff};
+      if(r.prev&&Math.abs(r.off-Number(r.prev.off||0))>0.01)add('Kasa / Banka',now(),'',r.name,`Kasa bakiyesi hareketsiz değişmiş: ${trDate(r.prev.day)} tarihinden bu yana bakiye ile hareketler arasındaki fark ${fmt(r.prev.off,r.cur)} → ${fmt(r.off,r.cur)} oldu (${fmt(r2(r.off-Number(r.prev.off||0)),r.cur)}).`);});
+    try{localStorage.setItem(KASA_OFFSET_KEY_V8,JSON.stringify(snap));}catch(_){}
+    const html=`<div class="card" style="margin-bottom:12px;padding:10px"><b>Kasa bakiyesi ile kasa hareketleri</b><div class="table-wrap" style="margin-top:6px">${v660SimpleTable(['Kasa','Bakiye','Hareket toplamı','Hareketsiz kısım (açılış)','Önceki kontrol'],rows.map(r=>[esc(r.name),fmt(r.bal,r.cur),fmt(r.mv,r.cur),`<b>${fmt(r.off,r.cur)}</b>`,r.prev?`${trDate(r.prev.day)}: ${fmt(r.prev.off,r.cur)}${Math.abs(r.off-Number(r.prev.off||0))>0.01?' <b style="color:#c0262d">DEĞİŞMİŞ</b>':' ✓ aynı'}`:'ilk kontrol']))}</div><div style="font-size:12px;margin-top:4px">"Hareketsiz kısım" açılış bakiyesinden gelir ve her gün <b>aynı kalmalıdır</b>. Değişirse kasa, hareket yazılmadan değişmiş demektir.</div></div>`;
+    return {issues,rows,html};
+  }
   function dataCheckReportV8(){
     const out=[],add=(kind,date,ref,name,problem)=>out.push({kind,date:date||'',ref:ref||'',name:name||'',problem});
     const tol=0.0005;
@@ -5922,12 +5967,13 @@ function stockSummaryView(){
       if(String(t.unit||'').toUpperCase()==='GR'&&mil>1000)add('Alış / satış',t.date,t.docNo,t.customer||t.item,`${t.tradeType||''} ${t.item||''}: milyem ${qty(mil)} (1000'den büyük olamaz).`);
       else if(String(t.unit||'').toUpperCase()==='GR'&&q>0&&h>q+tol)add('Alış / satış',t.date,t.docNo,t.customer||t.item,`${t.tradeType||''} ${t.item||''}: ${qty(q)} gram için ${qty(h)} HAS.`);
     });
+    const kasa=kasaLedgerCheckV8();kasa.issues.forEach(x=>add(x.kind,x.date,x.ref,x.name,x.problem));
     out.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
     const head=['Kaynak','Tarih','Belge / Kod','Kart / Cari','Sorun'];
     const body=out.map(r=>[esc(r.kind),r.date?trDate(r.date):'—',esc(r.ref||'—'),esc(r.name||'—'),`<span style="color:#c0262d;font-weight:600">${esc(r.problem)}</span>`]);
     const note=`<div class="notice" style="margin-bottom:10px">Bu rapor <b>yalnız okur</b>, hiçbir kaydı değiştirmez. Listelenen kayıtları kontrol edip gerekirse ilgili ekrandan siz düzeltin (cari hareketi: ekstrede satıra tıklayıp sil → doğru değerle yeniden girin; stok kartı: Tanımlamalar → Stok Kartı).</div>`;
-    const ok=`<div class="notice" style="border-color:#16803c;color:#16803c;font-weight:700">✓ Hatalı milyem / HAS girişi bulunamadı. (${(state.stockCardsMaster||[]).length} stok kartı, ${(state.openStocks||[]).filter(o=>o.period===state.activePeriod).length} açık stok, ${(state.customerMoves||[]).length} cari hareket tarandı.)</div>`;
-    return {title:'Veri Kontrol (Hatalı Giriş Taraması)',html:note+(out.length?`<div style="margin-bottom:8px;font-weight:700;color:#c0262d">${out.length} şüpheli kayıt bulundu.</div>${v660SimpleTable(head,body)}`:ok),csv:[head,...out.map(r=>[r.kind,r.date,r.ref,r.name,r.problem])]};
+    const ok=`<div class="notice" style="border-color:#16803c;color:#16803c;font-weight:700">✓ Hatalı milyem / HAS girişi, çift ya da eksik yazılmış kasa hareketi bulunamadı. (${(state.stockCardsMaster||[]).length} stok kartı, ${(state.openStocks||[]).filter(o=>o.period===state.activePeriod).length} açık stok, ${(state.customerMoves||[]).length} cari hareket tarandı.)</div>`;
+    return {title:'Veri Kontrol (Hatalı Giriş Taraması)',html:note+kasa.html+(out.length?`<div style="margin-bottom:8px;font-weight:700;color:#c0262d">${out.length} şüpheli kayıt bulundu.</div>${v660SimpleTable(head,body)}`:ok),csv:[head,...out.map(r=>[r.kind,r.date,r.ref,r.name,r.problem])]};
   }
   function personnelSalesReportV7(rows){
     const cfg=primSettingsV7(),map=new Map();
