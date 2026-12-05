@@ -2280,6 +2280,35 @@ test('Banka Hareketleri: daha önce "Yeni Hareket Kaydet" ile bankaya eklenen ge
   await p.context().close();
 });
 
+test('Banka Hareketleri: faturaya gönderilen havalenin nerede olduğu yazılır, Göster fatura ekranında satırı açar; taslağı varken tekrar gönderilmez', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  const acc = fb.db.state.bankAccounts.find((b) => b.currency === 'TL');
+  await p.evaluate((a) => localStorage.setItem('asil_kuyumcu_pro_bankfeed_v1', JSON.stringify([{ id: 'BF-H1', bankId: a, date: new Date().toISOString(), direction: 'Giriş', amount: 4470, description: 'HABIBE TEST ALTIN ODEMESI ELDEN TESLIM ALDIM 10000000146', reference: 'R1', status: 'Bekliyor', linkedFinanceMoveId: '', fingerprint: 'H1', createdAt: new Date().toISOString(), source: 'CSV' }])), acc.id);
+  await p.reload(); await p.waitForTimeout(1500);
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-go="banking"],[data-route="banking"]').click(); });
+  await p.waitForSelector('[data-bankfeed-invoice="BF-H1"]');
+  await p.evaluate(() => document.querySelector('[data-bankfeed-invoice="BF-H1"]').click());
+  await p.waitForSelector('[data-bankfeed-show="BF-H1"]');
+  let row = await p.evaluate(() => document.querySelector('[data-bankfeed-show="BF-H1"]').closest('tr').innerText);
+  assert.match(row, /Gelen Havaleler \(alttaki banka listesi\)/, row);
+  await p.evaluate(() => document.querySelector('[data-bankfeed-show="BF-H1"]').click());
+  await p.waitForSelector('[data-bank-incoming-row]');
+  assert.equal(await p.evaluate(() => document.body.dataset.screen), 'invoices');
+  const inRow = await p.evaluate(() => document.querySelector('[data-bank-incoming-row]').innerText);
+  assert.match(inRow, /HABIBE TEST/);
+  assert.match(await p.innerText('[data-invoice-view="havale"]'), /Gelen Havaleler \(1\)/, 'sekme sayısı banka listesini de saymalı');
+  // Taslak açılınca ekstre satırı "taslak var" der, tekrar gönderilemez
+  await p.evaluate(() => document.querySelector('[data-bank-incoming-row] [data-bank-incoming-invoice]').click());
+  for (let i = 0; i < 40 && !(fb.db.state.invoiceRecords || []).some((r) => r.kind === 'havale'); i++) await p.waitForTimeout(250);
+  await p.evaluate(() => { document.getElementById('modalX')?.click(); document.querySelector('[data-go="banking"],[data-route="banking"]').click(); });
+  await p.waitForSelector('[data-bankfeed-show="BF-H1"]');
+  row = await p.evaluate(() => document.querySelector('[data-bankfeed-show="BF-H1"]').closest('tr').innerText);
+  assert.match(row, /Fatura taslağı var/, row);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('fatura ayarları: şahıs firmasında Firma VKN alanına 11 haneli TCKN yazılabilir', async () => {
   const fb = createFakeFirebase();
   const p = await newDevice(browser, appUrl, fb);
