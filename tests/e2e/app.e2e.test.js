@@ -2309,6 +2309,36 @@ test('Banka Hareketleri: faturaya gönderilen havalenin nerede olduğu yazılır
   await p.context().close();
 });
 
+test('havale faturası: havale 4.470 TL, fatura toplamı 10.600 yazılınca altın bedeli ve KDV yeni toplamdan hesaplanır', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.context().close();
+  const st = fb.db.state, bank = st.bankAccounts[0];
+  st.financeMoves = st.financeMoves || [];
+  st.financeMoves.unshift({ id: 'FIN-KISMI', period: st.activePeriod, date: new Date().toISOString(), direction: 'Giriş', type: 'Havale / EFT Tahsilat', accountKind: 'Banka', accountId: bank.id, accountName: bank.bank || bank.name, amount: 4470, accountAmount: 4470, accountCurrency: 'TL', tlAmount: 4470, customer: 'HAVALE TEST', description: 'altın ödemesi' });
+  fb.db.state = st;
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => document.querySelector('[data-go="invoices"],[data-route="invoices"]').click());
+  await p.click('[data-invoice-view="havale"]');
+  await p.click('[data-havale-invoice="FIN-KISMI"]');
+  await p.waitForSelector('#hiTotal');
+  assert.match(await p.innerText('#modalRoot'), /Havale ile gelen:\s*4\.470,00/);
+  await p.fill('#hiTotal', '10.600');
+  await p.dispatchEvent('#hiTotal', 'input');
+  await p.waitForTimeout(200);
+  // işçilik oranı %2: altın 10.388, işçilik 212 → özel matrah 176,67 + KDV 35,33
+  assert.equal(await p.inputValue('#hiGold'), '10.388,00');
+  const info = await p.innerText('#hiInfo');
+  assert.match(info, /212,00/); assert.match(info, /176,67/); assert.match(info, /35,33/);
+  assert.match(await p.innerText('#hiPreview'), /Vergiler Dahil Toplam Tutar\s*10\.600,00/);
+  await p.click('#modalConfirm'); await p.waitForTimeout(400);
+  for (let i = 0; i < 40 && !(fb.db.state.invoiceRecords || []).some((r) => r.financeMoveId === 'FIN-KISMI' && r.amount === 10600); i++) await p.waitForTimeout(250);
+  const rec = fb.db.state.invoiceRecords.find((r) => r.financeMoveId === 'FIN-KISMI');
+  assert.equal(rec.amount, 10600); assert.equal(rec.manual.goldAmount, 10388); assert.equal(rec.bankAmount, 4470);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('fatura ayarları: şahıs firmasında Firma VKN alanına 11 haneli TCKN yazılabilir', async () => {
   const fb = createFakeFirebase();
   const p = await newDevice(browser, appUrl, fb);

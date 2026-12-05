@@ -11269,7 +11269,7 @@ function stockSummaryView(){
     const sale=havaleSaleForMoveV7(m);
     if(sale){createInvoiceDraft(sale.id);const r=invoiceRecordForSale(sale.id);if(r){r.financeMoveId=m.id;save();}return;}
     const amount=Math.round(Number(m.tlAmount??m.amount??0)*100)/100,c=state.customers.find(x=>x.id===m.customerId)||state.customers.find(x=>x.name&&x.name===m.customer);
-    const r={id:uid('INV'),kind:'havale',financeMoveId:m.id,period:state.activePeriod,date:now(),saleDate:m.date,saleDocNo:m.sourceDocNo||'HAVALE',customerId:c?.id||'',customerName:c?.name||m.customer||'',amount,currency:'TL',documentType:state.invoiceSettings.defaultDocumentType||'AUTO',status:'Taslak',createdBy:session.name,
+    const r={id:uid('INV'),kind:'havale',financeMoveId:m.id,period:state.activePeriod,date:now(),saleDate:m.date,saleDocNo:m.sourceDocNo||'HAVALE',customerId:c?.id||'',customerName:c?.name||m.customer||'',amount,bankAmount:amount,currency:'TL',documentType:state.invoiceSettings.defaultDocumentType||'AUTO',status:'Taslak',createdBy:session.name,
       manual:{karat:'22',gram:'',goldAmount:Math.round(amount*(1-invoiceLabourPctV7()/100)*100)/100,description:m.description||bankIncomingForMoveV7(m)?.description||'',receiver:{name:c?.name||m.customer||'',tckn:c?.tckn||c?.tc||bankIncomingForMoveV7(m)?.tckn||'',vkn:c?.vkn||c?.taxNo||'',address:c?.address||'',phone:c?.phone||c?.mobile||'',email:c?.email||''}}};
     invoiceReceiverBankFillV7(r,r.manual.receiver);
     state.invoiceRecords.unshift(r);save();invoiceView='records';render();toast('Havale için fatura taslağı oluşturuldu');openInvoiceDraftV7(r.id);
@@ -11291,6 +11291,7 @@ function stockSummaryView(){
   }
   function openHavaleInvoiceV7(r){
     const editable=['Taslak','Hata'].includes(r.status),m=r.manual=r.manual||{},rc=m.receiver=m.receiver||{};
+    if(editable&&r.bankAmount==null){const bi=r.bankIncomingId?(state.bankIncomingV7||[]).find(b=>b.id===r.bankIncomingId):null,fm=r.financeMoveId?(state.financeMoves||[]).find(f=>f.id===r.financeMoveId):null;const ba=bi?Number(bi.amount):fm?Number(fm.tlAmount??fm.amount):null;if(ba>0)r.bankAmount=Math.round(ba*100)/100;}
     if(editable)invoiceReceiverBankFillV7(r,rc);
     const form=editable?`<div class="form-grid" style="margin-bottom:12px">
       <div class="labelled span-2"><label>Alıcı Adı / Ünvanı</label><input id="hiName" class="input" value="${esc(rc.name||'')}"></div>
@@ -11304,13 +11305,16 @@ function stockSummaryView(){
       <div class="labelled"><label>Ayar</label><select id="hiKarat" class="select">${['22','24','18','14','8','GUMUS'].map(k=>`<option value="${k}" ${String(m.karat||'22')===k?'selected':''}>${k==='GUMUS'?'Gümüş':k+' Ayar'}</option>`).join('')}</select></div>
       <div class="labelled span-2"><label>Mal adı (faturada görünür)</label><input id="hiItemName" class="input" placeholder="${esc(m.karat==='GUMUS'?'GÜMÜŞ':(m.karat||'22')+' AYAR ALTIN')}" value="${esc(m.itemName||'')}"></div>
       <div class="labelled"><label>Gram (isteğe bağlı)</label><input id="hiGram" class="input" inputmode="decimal" value="${esc(m.gram||'')}"></div>
-      <div class="labelled"><label>Havale Tutarı (TL)</label><input id="hiTotal" class="input" inputmode="decimal" value="${Number(r.amount).toFixed(2)}"></div>
-      <div class="labelled"><label>Altın Bedeli (TL)</label><input id="hiGold" class="input" inputmode="decimal" value="${Number(m.goldAmount||0).toFixed(2)}"></div>
+      <div class="labelled"><label>Fatura Toplamı (TL)</label><input id="hiTotal" class="input" inputmode="decimal" value="${Number(r.amount||0).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})}"></div>
+      <div class="labelled"><label>Altın Bedeli (TL)</label><input id="hiGold" class="input" inputmode="decimal" value="${Number(m.goldAmount||0).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})}"></div>
+      ${Number(r.bankAmount||0)>0?`<div class="muted span-2" style="font-size:13px;align-self:end">Havale ile gelen: <b>${money(r.bankAmount)}</b>. Geri kalanı nakit vb. ödendiyse <b>Fatura Toplamı</b>'na faturanın tamamını yazın; altın bedeli ve KDV yeniden hesaplanır.</div>`:''}
       <div class="notice span-4" id="hiInfo"></div></div>`:'';
     modal(`Havale Faturası ${editable?'Taslağı':'Kaydı'} — ${esc(r.saleDocNo)}`,form+`<div id="hiPreview">${havaleInvoiceHtmlV7(r)}</div><div class="addon-actions" style="margin-top:10px"><button class="btn btn-outline" type="button" id="invPrintDraft">Yazdır</button></div>`,editable?()=>{collect();if(!(r.amount>0))return toast('Tutar girin','err');save();closeModal();render();toast('Fatura taslağı kaydedildi');}:null,'Taslağı Kaydet');
-    const num=id=>{const v=String(document.getElementById(id)?.value??'').trim();return Number(v.includes(',')?v.replace(/\./g,'').replace(',','.'):v)||0;};
+    const num=id=>{const v=String(document.getElementById(id)?.value??'').trim().replace(/\s|TL|₺/gi,'');if(!v)return 0;if(v.includes(','))return Number(v.replace(/\./g,'').replace(',','.'))||0;if(/^\d{1,3}(\.\d{3})+$/.test(v))return Number(v.replace(/\./g,''))||0;return Number(v)||0;};
     function collect(){if(!editable)return;const g=id=>document.getElementById(id).value.trim();Object.assign(rc,{name:g('hiName'),tckn:g('hiTckn').replace(/\D/g,''),vkn:g('hiVkn').replace(/\D/g,''),address:g('hiAddress'),phone:g('hiPhone'),email:g('hiEmail'),inboxTag:g('hiInbox')});r.customerName=rc.name||r.customerName;m.karat=g('hiKarat');m.invType=g('hiType');m.itemName=g('hiItemName');m.gram=g('hiGram');r.amount=Math.round(num('hiTotal')*100)/100;m.goldAmount=Math.round(Math.min(r.amount,num('hiGold'))*100)/100;}
     const refresh=()=>{collect();const b=havaleInvoiceRowsV7(r),i=document.getElementById('hiInfo'),gi=document.getElementById('hiGold');if(gi)gi.disabled=b.mode==='ISTISNA';if(i)i.innerHTML=b.mode==='ISTISNA'?`Toptan satış: tutarın tamamı (<b>${money(b.total)}</b>) KDV %0 istisna (kod ${esc(b.rows[0].code||'—')}), işçilik yok.`:`İşçilik (KDV dahil): <b>${money(b.labourGross)}</b> → Özel matrah <b>${money(b.labourNet)}</b> + KDV %${b.rate} <b>${money(b.vat)}</b>. Faturada tek satır: altın + işçilik, kod ${esc(b.rows[0].code)}.`;document.getElementById('hiPreview').innerHTML=havaleInvoiceHtmlV7(r);};
+    // Fatura toplamı değişince altın bedeli işçilik oranına göre yeniden hesaplanır (sonra elle değiştirilebilir).
+    document.getElementById('hiTotal')?.addEventListener('input',()=>{const t=num('hiTotal'),gi=document.getElementById('hiGold');if(gi&&t>0)gi.value=(Math.round(t*(1-invoiceLabourPctV7()/100)*100)/100).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});});
     if(editable){['hiName','hiTckn','hiVkn','hiKarat','hiGram','hiTotal','hiGold','hiItemName'].forEach(id=>document.getElementById(id)?.addEventListener('input',refresh));['hiKarat','hiType'].forEach(id=>document.getElementById(id)?.addEventListener('change',refresh));refresh();}
     document.getElementById('invPrintDraft')?.addEventListener('click',()=>{collect();save();printInvoiceDraftV7(r.id);});
   }
@@ -11323,7 +11327,7 @@ function stockSummaryView(){
     const b=(state.bankIncomingV7||[]).find(x=>x.id===id);if(!b)return toast('Havale bulunamadı','err');
     if(state.invoiceRecords.some(r=>r.bankIncomingId===b.id&&r.status!=='İptal'))return toast('Bu havale için zaten fatura kaydı var','err');
     const amount=b.amount,c=b.tckn?state.customers.find(x=>String(x.tckn||x.tc||'')===b.tckn):null;
-    const r={id:uid('INV'),kind:'havale',bankIncomingId:b.id,period:state.activePeriod,date:now(),saleDate:b.date,saleDocNo:'HAVALE',customerId:c?.id||'',customerName:c?.name||'',amount,currency:'TL',documentType:state.invoiceSettings.defaultDocumentType||'AUTO',status:'Taslak',createdBy:session.name,
+    const r={id:uid('INV'),kind:'havale',bankIncomingId:b.id,period:state.activePeriod,date:now(),saleDate:b.date,saleDocNo:'HAVALE',customerId:c?.id||'',customerName:c?.name||'',amount,bankAmount:amount,currency:'TL',documentType:state.invoiceSettings.defaultDocumentType||'AUTO',status:'Taslak',createdBy:session.name,
       manual:{karat:'22',gram:'',goldAmount:Math.round(amount*(1-invoiceLabourPctV7()/100)*100)/100,description:b.description||'',receiver:{name:c?.name||'',tckn:b.tckn||c?.tckn||c?.tc||'',vkn:c?.vkn||c?.taxNo||'',address:c?.address||'',phone:c?.phone||c?.mobile||'',email:c?.email||''}}};
     invoiceReceiverBankFillV7(r,r.manual.receiver);
     state.invoiceRecords.unshift(r);save();invoiceView='records';render();toast('Havale için fatura taslağı oluşturuldu');openInvoiceDraftV7(r.id);
