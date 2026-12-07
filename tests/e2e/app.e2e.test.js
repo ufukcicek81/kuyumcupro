@@ -2339,6 +2339,33 @@ test('havale faturası: havale 4.470 TL, fatura toplamı 10.600 yazılınca alt�
   await p.context().close();
 });
 
+test('otomatik fiyat ayarı: kim/hangi cihaz değiştirdi damgalanır; buluttan gelen eski değer son değişikliği ezmez (MANUEL ↔ CANLI gidip gelmez)', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="prices"],[data-go="prices"]').click(); });
+  await p.waitForSelector('#toggleLivePrices');
+  await p.click('#toggleLivePrices');
+  for (let i = 0; i < 40 && (fb.db.state.settings || {}).livePriceSync !== false; i++) await p.waitForTimeout(250);
+  const st = fb.db.state;
+  assert.equal(st.settings.livePriceSync, false);
+  assert.ok(st.settings.livePriceSyncBy && st.settings.livePriceSyncBy.device && st.settings.livePriceSyncBy.at, 'değiştiren cihaz ve saat yazılmalı');
+  assert.ok((st.audits || []).some((a) => /Otomatik fiyat KAPATILDI/.test(a.action || '')), 'işlem kaydına yazılmalı');
+  // Eski sürüm / eski veriyle çalışan başka bir cihaz bulutu "açık" ve damgasız (eski) değerle ezer
+  st.settings.livePriceSync = true; st.settings.livePriceSyncBy = { user: 'ESKI', device: 'ESKI-PC', at: '2020-01-01T00:00:00.000Z', source: 'eski' };
+  st.meta.updatedAt = new Date().toISOString();
+  fb.db.state = st;
+  // Bu cihaz bir şey kaydedince buluttaki veriyi alır; eski ayar uygulanmaz, doğru değer buluta geri yazılır
+  await p.evaluate(() => document.getElementById('refreshLivePrices')?.click());
+  await p.evaluate(() => { document.querySelector('.view-menu > summary')?.click(); document.getElementById('darkThemeBtn')?.click(); });
+  for (let i = 0; i < 60 && (fb.db.state.settings || {}).livePriceSync !== false; i++) await p.waitForTimeout(250);
+  assert.equal(fb.db.state.settings.livePriceSync, false, 'son değişiklik (MANUEL) korunmalı');
+  await p.waitForTimeout(500);
+  assert.match(await p.innerText('#marketSyncText'), /MANUEL/);
+  assert.ok((fb.db.state.audits || []).some((a) => /eski "otomatik fiyat açık" ayarı uygulanmadı/.test(a.action || '')));
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('fatura ayarları: şahıs firmasında Firma VKN alanına 11 haneli TCKN yazılabilir', async () => {
   const fb = createFakeFirebase();
   const p = await newDevice(browser, appUrl, fb);

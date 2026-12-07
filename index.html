@@ -2776,6 +2776,7 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
     set('tickerUsd',Number(state.prices.usd.sell||0).toFixed(4)); set('tickerEur',Number(state.prices.eur.sell||0).toFixed(4));
     const badge=document.getElementById('marketSyncBadge'), txt=document.getElementById('marketSyncText');
     if(badge){badge.classList.remove('live','offline'); if(state.market?.status==='live')badge.classList.add('live'); if(state.market?.status==='offline')badge.classList.add('offline');}
+    if(badge){const b=state.settings.livePriceSyncBy;badge.title=(state.settings.livePriceSync===false?'Otomatik fiyat KAPALI':'Otomatik fiyat açık')+(b?` · son değiştiren: ${b.user||'?'} · ${b.device||'?'} · ${b.at?new Date(b.at).toLocaleString('tr-TR'):''} (${b.source||''})`:'');}
     if(txt)txt.textContent=state.settings.livePriceSync===false?'MANUEL':state.market?.status==='live'?'CANLI':state.market?.status==='offline'?'SON KAYIT':'BAĞLANIYOR';
     const st=document.getElementById('livePriceState'); if(st)st.textContent=state.settings.livePriceSync===false?'Otomatik fiyat kapalı':state.market?.status==='live'?'Canlı fiyat bağlı':state.market?.status==='offline'?'Bağlantı yok — son fiyat kullanılıyor':'Canlı fiyat bekleniyor';
     const tm=document.getElementById('livePriceTime'); if(tm)tm.textContent=state.market?.lastUpdated?trDate(state.market.lastUpdated):'—';
@@ -9218,7 +9219,7 @@ function stockSummaryView(){
   function bindPrices(){
     document.getElementById('savePrices').addEventListener('click',()=>{document.querySelectorAll('[data-price]').forEach(i=>{const [k,f]=i.dataset.price.split('.');state.prices[k][f]=Number(i.value||0)});document.querySelectorAll('[data-item]').forEach(i=>{const [idx,f]=i.dataset.item.split('.');state.prices.items[Number(idx)][f]=Number(i.value||0)});audit('Kur ve altın fiyatları güncellendi','Fiyat');save();toast(state.settings.livePriceSync===false?'Manuel fiyatlar kaydedildi':'Fiyatlar kaydedildi; canlı sistem bir sonraki güncellemede HAS/dövizi yeniler');render();});
     document.getElementById('refreshLivePrices')?.addEventListener('click',async()=>{await loadAsilRemotePriceSettings();await fetchLiveMarketPrices(true);toast(state.market.status==='live'?'Canlı fiyatlar güncellendi':'Canlı fiyat bağlantısı kurulamadı',state.market.status==='live'?'ok':'err');updateMarketTickerDom();if(route==='prices')render();});
-    document.getElementById('toggleLivePrices')?.addEventListener('click',()=>{state.settings.livePriceSync=state.settings.livePriceSync===false?true:false;save();if(state.settings.livePriceSync)fetchLiveMarketPrices(true);render();});
+    document.getElementById('toggleLivePrices')?.addEventListener('click',()=>{setLivePriceSyncV8(state.settings.livePriceSync===false,'Fiyat Panosu düğmesi');save();if(state.settings.livePriceSync)fetchLiveMarketPrices(true);render();});
     document.getElementById('boardFullscreen')?.addEventListener('click',()=>{const el=document.getElementById('priceBoard');if(document.fullscreenElement)document.exitFullscreen?.();else el?.requestFullscreen?.().catch(()=>toast('Tam ekran açılamadı; F11 tuşunu kullanın','err'));});
     document.getElementById('openScreenSettings')?.addEventListener('click',openAsilScreenSettingsV7);
     document.getElementById('goSalesFromBoard')?.addEventListener('click',goSalesFromBoardV7);
@@ -9248,7 +9249,7 @@ function stockSummaryView(){
       state.settings.branch=String(document.getElementById('sysBranch')?.value||'').trim()||'Krempark AVM';
       state.settings.belowCostWarning=Boolean(document.getElementById('sysBelowCost')?.checked);
       state.settings.lockCostsForSales=Boolean(document.getElementById('sysCostLock')?.checked);
-      state.settings.livePriceSync=Boolean(document.getElementById('sysLivePrice')?.checked);
+      {const v=Boolean(document.getElementById('sysLivePrice')?.checked);if(v!==(state.settings.livePriceSync!==false))setLivePriceSyncV8(v,'Sistem Ayarları');}
       state.settings.exchangeUpdateMinutes=minutes;
       state.settings.backupEnabled=Boolean(document.getElementById('sysAutoBackup')?.checked);
       state.settings.securityAutoLockMinutes=lockMinutes;
@@ -9630,7 +9631,21 @@ function stockSummaryView(){
     });
     return target;
   }
+  /* OTOMATİK FİYAT AYARI: her değişiklik kim / hangi cihaz / ne zaman ile damgalanır ve işlem kaydına yazılır.
+     Buluttan gelen veride bu ayar daha ESKİ bir damgayla farklıysa (ör. eski sürüm ya da eski veriyle çalışan başka bir cihaz) uygulanmaz:
+     son yapılan değişiklik geçerli kalır, ayar kendiliğinden açılıp kapanmaz. */
+  function deviceNameV8(){try{let n=localStorage.getItem('asil_device_name_v8');if(!n){const ua=String(navigator.userAgent||'');n=(/Android/i.test(ua)?'Android':/iPhone|iPad/i.test(ua)?'iPhone/iPad':/Windows/i.test(ua)?'Windows PC':/Mac/i.test(ua)?'Mac':'Cihaz')+'-'+Math.random().toString(36).slice(2,6).toUpperCase();localStorage.setItem('asil_device_name_v8',n);}return n;}catch(_){return 'Cihaz';}}
+  function setLivePriceSyncV8(on,source){state.settings=state.settings||{};state.settings.livePriceSync=!!on;state.settings.livePriceSyncBy={user:session?.name||'Sistem',device:deviceNameV8(),at:realNow(),source:source||''};audit(`Otomatik fiyat ${on?'AÇILDI':'KAPATILDI (MANUEL)'} · ${source||''} · cihaz ${deviceNameV8()}`,'Fiyat');}
+  function guardLivePriceSyncV8(prev,next){
+    try{const ps=prev?.settings,ns=next?.settings;if(!ps||!ns)return;
+      const pv=ps.livePriceSync!==false,nv=ns.livePriceSync!==false;if(pv===nv)return;
+      const pt=Date.parse(ps.livePriceSyncBy?.at||'')||0,nt=Date.parse(ns.livePriceSyncBy?.at||'')||0;
+      if(nt<pt||(!nt&&pt)){ns.livePriceSync=ps.livePriceSync;ns.livePriceSyncBy=ps.livePriceSyncBy;next.audits=Array.isArray(next.audits)?next.audits:[];next.audits.unshift({id:uid('AUD'),date:now(),user:'Sistem',module:'Fiyat',action:`Başka cihazdan gelen eski "otomatik fiyat ${nv?'açık':'kapalı'}" ayarı uygulanmadı (son değişiklik: ${ps.livePriceSyncBy?.user||'?'} · ${ps.livePriceSyncBy?.device||'?'})`,kind:'SENKRON'});}
+      else next.audits&&Array.isArray(next.audits)&&next.audits.unshift({id:uid('AUD'),date:now(),user:'Sistem',module:'Fiyat',action:`Otomatik fiyat başka cihazdan ${nv?'AÇILDI':'KAPATILDI (MANUEL)'}: ${ns.livePriceSyncBy?.user||'bilinmiyor'} · ${ns.livePriceSyncBy?.device||'eski sürüm cihaz'}`,kind:'SENKRON'});
+    }catch(_){}
+  }
   function cloudApplyStateV7(next){
+    guardLivePriceSyncV8(state,next);setTimeout(()=>{try{updateMarketTickerDom();}catch(_){}},0);
     cloudRefillEmptyV7(next,state);
     cloudApplyingV5=true;
     try{state=next;ensureStateShape();ensureV5State();simplifyBankPosV55();ensureBankCariLinksV54();reconcileTransactionLedgerV5();systemCariSyncV7();}
