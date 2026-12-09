@@ -5597,6 +5597,13 @@ function stockSummaryView(){
   function balanceUnitRankV7(u){const i=BAL_UNIT_ORDER_V7.indexOf(u);return i<0?BAL_UNIT_ORDER_V7.length:i;}
   /* Satırlar: cari grupları (birim bazında borç/alacak), kasa/banka/POS hesapları ve stoklar.
      Kasa grubundaki cari ile banka/POS hesabına bağlı cariler hesap bakiyesinden okunur (çift sayılmaz). */
+  /* Açık stok satırının bağlı olduğu adetli ziynet kartı (Sabit Milyem 1000'den büyük, Z. Gram tanımlı). */
+  function balanceZiynetCardV8(o){
+    if(String(o?.unit||'').toUpperCase()!=='ADET')return null;
+    const cards=state.stockCardsMaster||[],nm=normalizeInventoryName(o.name),code=String(o.pusulaCode||o.productCode||'').toUpperCase();
+    const c=cards.find(x=>o.stockCardId&&x.id===o.stockCardId)||cards.find(x=>code&&[x.pusulaCode,x.productCode,x.code].some(k=>String(k||'').toUpperCase()===code)&&normalizeInventoryName(x.productDefinition||x.name)===nm)||cards.find(x=>normalizeInventoryName(x.productDefinition||x.name)===nm);
+    return c&&c.ziynet&&Number(c.fixedMilyem||0)>1000&&Number(c.zGram||0)>0?c:null;
+  }
   function balanceRowsV656(toDate){
     const iso=`${toDate}T23:59:59`,acc=new Map(),n=v=>Number(v||0);
     const add=(group,unit,v)=>{v=n(v);if(Math.abs(v)<1e-9)return;const k=group+'|'+unit,x=acc.get(k)||{group,unit,debt:0,recv:0};if(v>=0)x.recv+=v;else x.debt+=-v;acc.set(k,x);};
@@ -5621,11 +5628,15 @@ function stockSummaryView(){
     ['USD','HAS','TL',...Object.keys(spBy).filter(c=>!['USD','HAS','TL'].includes(c))].forEach(c=>{if(spBy[c])stock('BARKODLU ÖZEL ÜRÜNLER',c,spBy[c],reportToHasV656(c,spBy[c],iso),'',c!=='HAS');});
     let work=0;
     (state.openStocks||[]).filter(o=>o.period===state.activePeriod&&Math.abs(n(o.amount))>1e-6).slice().sort((a,b)=>(Number(a.pusulaCode)||1e9)-(Number(b.pusulaCode)||1e9)||String(a.name).localeCompare(String(b.name),'tr')).forEach(o=>{
-      const q=n(o.amount),cost=openInventoryCostHas(o),ayar=n(o.displayAyar);
-      const has=ayar>0?q*ayar/1000:(n(o.hasWeight)||cost);
+      const q=n(o.amount),ayar=n(o.displayAyar),zc=balanceZiynetCardV8(o);
+      // Adetli ziynette (Ata, Reşat…) adet başı HAS stok kartından gelir (Sabit Milyem / Z. Gram); açık stoktaki ayar 916 gibi gram ayarı kalmış olabilir.
+      const has=zc?q*cardUnitHasV8(zc):ayar>0?q*ayar/1000:(n(o.hasWeight)||openInventoryCostHas(o));
+      // Ziynetin maliyeti içindeki altından az olamaz; eski gram ayarıyla düşük kalan maliyet işçilik stoğunu eksiye çekmesin.
+      const cost=zc?Math.max(openInventoryCostHas(o),has):openInventoryCostHas(o);
       work+=cost-has;stock(`ALTIN STOĞU  ${o.name}`,String(o.unit||'GR').toUpperCase(),q,has);
     });
-    (state.scrapStocks||[]).filter(s=>s.period===state.activePeriod&&Math.abs(n(s.amount))>1e-6).forEach(s=>{const m=n(s.milyem);stock(m?`${s.name} ${m}`:String(s.name||'HURDA'),'GR',s.amount,m?n(s.amount)*m/1000:n(s.amount)*n(s.unitCostHas));});
+    // Hurda Pusula gibi ORTALAMA maliyet milyemiyle değerlenir (alışlarla güncellenen unitCostHas); yoksa kart milyemi.
+    (state.scrapStocks||[]).filter(s=>s.period===state.activePeriod&&Math.abs(n(s.amount))>1e-6).forEach(s=>{const avg=n(s.unitCostHas),m=avg>0?Math.round(avg*10000)/10:n(s.milyem);stock(m?`${s.name} ${m}`:String(s.name||'HURDA'),'GR',s.amount,avg>0?n(s.amount)*avg:n(s.amount)*m/1000);});
     const lot=specialLotV8();
     if(lot&&n(lot.cost)){const c=String(lot.currency||'USD').toUpperCase();stock('Ö.ÜRÜN STOĞU  ÖZEL ÜRÜN KARTI',c,lot.cost,reportToHasV656(c,lot.cost,iso),lot.qty?`${qty(lot.qty)} adet`:'',c!=='HAS');}
     if(Math.abs(work)>.005)stock('ISCILIK STOĞU','HAS',work,work);
