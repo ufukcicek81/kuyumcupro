@@ -3386,6 +3386,48 @@ test('özel ürün: seri barkod — 3 adet istenince son koddan devam eden sıra
   await p.context().close();
 });
 
+test('özel ürün: alış / satış döviz cinsi seçilir (USD etikete USD yazar, satışta güncel kurla TL olur); karat vb. yalnız pırlantada görünür', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.context().close();
+  { const st0 = fb.db.state; st0.printerSettings = { ...(st0.printerSettings || {}), mode: 'browser' }; fb.db.state = st0; }
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { window.__printed = ''; window.open = () => ({ document: { open() {}, write(h) { window.__printed += h; }, close() {} }, focus() {}, print() {}, close() {} }); });
+  await p.evaluate(() => document.querySelector('[data-route="operations"],[data-go="operations"]').click());
+  await p.waitForSelector('#v5Special');
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.getElementById('v5Special').click(); });
+  await p.waitForSelector('#spName');
+  const vis = (id) => p.$eval(id, (e) => e.closest('.labelled').style.display !== 'none');
+  await p.selectOption('#spType', 'Gümüş');
+  assert.equal(await vis('#spCarat'), false, 'gümüşte karat gizli'); assert.equal(await vis('#spClarity'), false); assert.equal(await vis('#spBrand'), false);
+  await p.selectOption('#spType', 'Pırlanta');
+  assert.equal(await vis('#spCarat'), true, 'pırlantada karat görünür'); assert.equal(await vis('#spCert'), true);
+  await p.selectOption('#spType', 'Saat');
+  assert.equal(await vis('#spBrand'), true, 'saatte marka görünür'); assert.equal(await vis('#spCarat'), false);
+  await p.selectOption('#spType', 'Gümüş');
+  await p.fill('#spName', 'GÜMÜŞ ALYANS');
+  await p.selectOption('#spCostCur', 'USD');
+  assert.equal(await p.inputValue('#spSaleCur'), 'USD', 'satış cinsi alış cinsini izler');
+  await p.fill('#spCost', '10'); await p.dispatchEvent('#spCost', 'input');
+  assert.equal(await p.inputValue('#spSale'), '20', 'kâr %100 aynı cinste');
+  assert.match(await p.innerText('#spSaleTlInfo'), /≈/);
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && !(fb.db.state.stocks || []).some((x) => x.name === 'GÜMÜŞ ALYANS'); i++) await p.waitForTimeout(250);
+  const st = fb.db.state.stocks.find((x) => x.name === 'GÜMÜŞ ALYANS'), usd = fb.db.state.prices.usd;
+  assert.equal(st.saleCurrency, 'USD'); assert.equal(st.saleNative, 20); assert.equal(st.priceCurrency, 'USD'); assert.equal(st.costNative, 10);
+  assert.ok(Math.abs(st.salePriceTl - 20 * usd.sell) < 0.05, 'TL karşılığı bugünkü kurla');
+  await p.waitForTimeout(800);
+  assert.match(await p.evaluate(() => window.__printed), /20\.00 USD/, 'etikette USD fiyat');
+  // satış ekranında USD fiyat güncel kurla TL olur
+  await p.evaluate(() => document.querySelector('[data-route="sales"],[data-go="sales"]').click());
+  await p.fill('#saleProductSearch', st.barcode); await p.press('#saleProductSearch', 'Enter');
+  await p.waitForSelector('#saleEntryPrice:not([disabled])', { timeout: 8000 });
+  const raw = await p.inputValue('#saleEntryPrice'), price = Number(raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw);
+  assert.ok(Math.abs(price - 20 * usd.sell) < 1, `satış fiyatı ${price} ≈ ${20 * usd.sell}`);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('etiket ayarları: özel ürün etiket ayarları (yazı tipi, kalınlık, boyut) kaydedilir', async () => {
   const fb = createFakeFirebase();
   const p = await newDevice(browser, appUrl, fb);
