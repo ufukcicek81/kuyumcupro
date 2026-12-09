@@ -5669,7 +5669,7 @@ function stockSummaryView(){
       <tr style="font-weight:900;background:rgba(214,177,95,.12)"><td>TOPLAM</td><td></td><td></td><td></td><td class="num">${qty(d.totalDebtHas)}</td><td class="num">${qty(d.totalRecvHas)}</td></tr></tbody></table></div>
       <div class="grid grid-2" style="margin-top:12px">
         <div class="card"><div class="summary-row total"><span>Kur Farkı</span><strong class="${sign(d.kurFarki)}">${qty(d.kurFarki)} HAS</strong></div><div class="summary-row"><span>Eski Kur Farkı <small class="muted">(${esc(fmtD(fromDate))} kuruyla)</small></span><strong>${qty(d.oldKur)} HAS</strong></div><div class="summary-row"><span>Dönem Kur Farkı</span><strong>${qty(d.dailyKur)} HAS</strong></div>
-          <div class="summary-row" style="margin-top:10px"><span>Sermaye</span><strong>${qty(d.capital)} HAS</strong></div><div class="summary-row"><span>Net Kâr / Zarar</span><strong class="${sign(d.total.net)}">${qty(d.total.net)} HAS</strong></div><div class="summary-row total"><span>Kalan Sermaye</span><strong class="${sign(d.remaining)}">${qty(d.remaining)} HAS</strong></div></div>
+          <div class="summary-row" style="margin-top:10px"><span>Sermaye</span><strong>${qty(d.capital)} HAS</strong></div><div class="summary-row"><span>Net Kâr / Zarar</span><strong class="${sign(d.total.net)}">${qty(d.total.net)} HAS</strong></div><div class="summary-row total" data-bal-remaining style="user-select:none"><span>Kalan Sermaye</span><strong class="${sign(d.remaining)}">${qty(d.remaining)} HAS</strong></div></div>
         <div class="card"><table class="table"><thead><tr><th></th><th class="num">${esc(fmtD(fromDate))} - ${esc(fmtD(toDate))}</th><th class="num">TOPLAM</th></tr></thead><tbody>${pl.map(([t,k,s])=>`<tr${k==='net'?' style="font-weight:900"':''}><td>${t}</td><td class="num">${qty(s*d.period[k])}</td><td class="num ${k==='net'?sign(d.total.net):''}">${qty(s*d.total[k])}</td></tr>`).join('')}</tbody></table>
           <div class="muted" style="font-size:11px;margin-top:6px">TOPLAM sütunu Pusula'daki gibi hesap bakiyelerinden: Satış Kârı = KAR / ZARAR, Gider = GIDER grubunun alacak HAS'ı, Gelir = borç HAS'ı. Dönem sütunu bu programdaki işlemlerden hesaplanır.</div></div>
       </div>`;
@@ -5878,6 +5878,19 @@ function stockSummaryView(){
     const upd=()=>{const t=Number(document.getElementById('beqTarget')?.value),el=document.querySelector('#beqDiff strong');if(!el)return;el.textContent=document.getElementById('beqTarget')?.value&&Number.isFinite(t)?`${qty(t-d.remaining)} HAS`:'—';};
     document.getElementById('beqTarget')?.addEventListener('input',upd);upd();
   }
+  /* Bilanço ekranındaki gizli menü (Kalan Sermaye satırına üç tık ya da Ctrl+Shift+E). */
+  function openBalanceEqMenuV8(){
+    if(!document.getElementById('balResult'))return;
+    if(!v5Guard('canManageDefinitions','Bilanço eşitleme için tanımlama yetkisi gerekir'))return;
+    const from=document.getElementById('balFrom')?.value,to=document.getElementById('balTo')?.value;if(!from||!to||from>to)return toast('Geçerli bir tarih aralığı seçin','err');
+    balanceViewV7.from=from;balanceViewV7.to=to;const open=balanceEqOpenHasV8();
+    modal('Pusula Eşitleme',`<div class="notice">${Math.abs(open)>1e-9?`Şu an <b>${qty(open)} HAS</b> eşitleme açık. Bilançoyu aldıktan sonra geri alın.`:'Açık eşitleme yok.'}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn btn-primary" id="beqGoV8" type="button">⚖ Pusula'ya Eşitle</button>${Math.abs(open)>1e-9?`<button class="btn btn-outline" id="beqUndoV8" type="button">↺ Eşitlemeyi Geri Al (${qty(open)} HAS)</button>`:''}<button class="btn btn-outline" id="beqBackV8" type="button">Bilançoya dön</button></div>`,null);
+    document.getElementById('beqGoV8')?.addEventListener('click',()=>openBalanceEqualizeV8(from,to));
+    document.getElementById('beqUndoV8')?.addEventListener('click',undoBalanceEqualizeV8);
+    document.getElementById('beqBackV8')?.addEventListener('click',openBalanceSheet);
+  }
+  document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.shiftKey&&!e.altKey&&String(e.key).toUpperCase()==='E'&&document.getElementById('balResult')){e.preventDefault();openBalanceEqMenuV8();}});
   function undoBalanceEqualizeV8(){
     if(!v5Guard('canManageDefinitions','Bilanço eşitleme için tanımlama yetkisi gerekir'))return;
     const c=balanceEqAccountV8(false),open=balanceEqOpenHasV8();if(!c||Math.abs(open)<1e-9)return toast('Geri alınacak eşitleme yok','err');
@@ -5890,7 +5903,7 @@ function stockSummaryView(){
     const today=localDayV7();
     const from0=balanceViewV7.from||today,to0=balanceViewV7.to||today;
     modal('Bilanço — Pusula Düzeni',`<div class="form-grid"><div class="labelled"><label>Başlangıç Tarihi</label><input id="balFrom" class="input" type="date" value="${from0}"></div><div class="labelled"><label>Bitiş Tarihi</label><input id="balTo" class="input" type="date" value="${to0}"></div><div class="labelled"><label>&nbsp;</label><button class="btn btn-primary" id="balCalc">GÖSTER</button></div></div>${reportRangeButtonsV7('bal')}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn btn-outline" id="balGroupsV7" type="button">Hesap Grupları</button><button class="btn btn-outline" id="balExcelV7" type="button">📤 Excel'e Aktar</button><button class="btn btn-outline" id="balEqV8" type="button">⚖ Pusula'ya Eşitle</button>${Math.abs(balanceEqOpenHasV8())>1e-9?`<button class="btn btn-outline" id="balEqUndoV8" type="button" style="border-color:var(--warn,#c90)">↺ Eşitlemeyi Geri Al (${qty(balanceEqOpenHasV8())} HAS)</button>`:''}<label class="btn btn-outline" style="cursor:pointer">📥 Pusula bilançosu ile karşılaştır<input id="balPusulaFileV7" type="file" accept=".xlsx,.xls" style="display:none"></label>${balanceViewV7.pusula?`<span class="badge gold" style="align-self:center">${esc(balanceViewV7.pusulaFile)}</span><button class="btn btn-outline" id="balPusulaClearV7" type="button">Karşılaştırmayı kaldır</button>`:''}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn btn-outline" id="balGroupsV7" type="button">Hesap Grupları</button><button class="btn btn-outline" id="balExcelV7" type="button">📤 Excel'e Aktar</button><label class="btn btn-outline" style="cursor:pointer">📥 Pusula bilançosu ile karşılaştır<input id="balPusulaFileV7" type="file" accept=".xlsx,.xls" style="display:none"></label>${balanceViewV7.pusula?`<span class="badge gold" style="align-self:center">${esc(balanceViewV7.pusulaFile)}</span><button class="btn btn-outline" id="balPusulaClearV7" type="button">Karşılaştırmayı kaldır</button>`:''}</div>
       <div id="balResult" style="margin-top:14px"></div>`,null);
     const modalEl=document.querySelector('#modalRoot .modal');if(modalEl)modalEl.style.width='min(1260px,97vw)';
     const calc=()=>{const from=document.getElementById('balFrom')?.value,to=document.getElementById('balTo')?.value;if(!from||!to)return toast('Başlangıç ve bitiş tarihi seçin','err');if(from>to)return toast('Başlangıç tarihi bitiş tarihinden büyük olamaz','err');balanceViewV7.from=from;balanceViewV7.to=to;
@@ -5898,8 +5911,8 @@ function stockSummaryView(){
     document.getElementById('balCalc')?.addEventListener('click',calc);
     bindReportRangeV7('bal','balFrom','balTo',calc);
     document.getElementById('balExcelV7')?.addEventListener('click',()=>{const from=document.getElementById('balFrom')?.value,to=document.getElementById('balTo')?.value;if(!from||!to||from>to)return toast('Geçerli bir tarih aralığı seçin','err');exportBalanceExcelV7(from,to);});
-    document.getElementById('balEqV8')?.addEventListener('click',()=>{const from=document.getElementById('balFrom')?.value,to=document.getElementById('balTo')?.value;if(!from||!to||from>to)return toast('Geçerli bir tarih aralığı seçin','err');balanceViewV7.from=from;balanceViewV7.to=to;openBalanceEqualizeV8(from,to);});
-    document.getElementById('balEqUndoV8')?.addEventListener('click',undoBalanceEqualizeV8);
+    // Gizli menü: "Kalan Sermaye" satırına üç kez tıklayın ya da Ctrl+Shift+E.
+    document.getElementById('balResult')?.addEventListener('click',e=>{if(e.detail===3&&e.target.closest('[data-bal-remaining]'))openBalanceEqMenuV8();});
     document.getElementById('balGroupsV7')?.addEventListener('click',()=>{if(!v5Guard('canManageDefinitions','Hesap grubu değiştirmek için tanımlama yetkisi gerekir'))return;openBalanceGroupsV7(openBalanceSheet);});
     document.getElementById('balPusulaClearV7')?.addEventListener('click',()=>{balanceViewV7.pusula=null;openBalanceSheet();});
     document.getElementById('balPusulaFileV7')?.addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;
