@@ -1233,6 +1233,7 @@ img.brand-mark.brand-logo{width:96px;height:96px}
   <script src="./js/asil-cloud-merge.js"></script>
   <script src="./js/asil-backup-crypto.js"></script>
   <script src="./js/asil-pusula-import.js"></script>
+  <script src="./js/asil-pusula-compare.js"></script>
   <script src="./js/asil-mrz.js"></script>
   <script src="./js/asil-mrz-camera.js"></script>
   <script>
@@ -6225,7 +6226,56 @@ function stockSummaryView(){
     }
     return {title:'Rapor',html:'<div class="empty-state">Rapor bulunamadı.</div>',csv:[]};
   }
+  /* PUSULA İLE KASA KARŞILAŞTIRMA (yalnız okur): Pusula İşlem Raporu Excel'indeki nakit hareketleri (NT/NO) ile
+     programdaki kasa hareketleri tutar ve döviz cinsine göre eşleştirilir; eksik, fazla ve tutarı farklı olanlar listelenir. */
+  function asilKasaMovesV8(fromIso,toIso){
+    const f=Date.parse(fromIso||'')||0,t=Date.parse(toIso||'')||9e15;
+    return (state.financeMoves||[]).filter(m=>m.accountKind==='Kasa'&&(()=>{const d=Date.parse(m.date||'');return d>=f&&d<=t;})()).map(m=>{const a=Number(m.accountAmount??m.amount??0);return {src:'asil',id:m.id,date:m.date,cur:String(m.accountCurrency||'TL').toUpperCase(),amount:Math.round((m.direction==='Giriş'?a:-a)*100)/100,doc:m.sourceDocNo||'',party:m.customer||'',desc:[m.type,m.description].filter(Boolean).join(' · ')};}).filter(x=>x.amount);
+  }
+  function openPusulaCompareV8(){
+    if(!window.AsilPusulaCompare)return toast('Karşılaştırma modülü yüklenemedi','err');
+    const dl=v=>{const d=new Date(v);if(isNaN(d))return '';const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;};
+    const ctx={moves:null,file:'',last:null};
+    modal('Pusula ile Kasa Karşılaştırma',`<div class="notice" style="margin-bottom:10px">Pusula'dan aldığınız <b>İşlem Raporu Excel'ini</b> seçin. Pusula'daki nakit hareketleri (NT / NO) ile Asil'deki kasa hareketleri tutar ve döviz cinsine göre eşleştirilir. <b>Hiçbir kayıt değiştirilmez.</b> Kart ve havale hareketleri kasaya girmediği için karşılaştırılmaz.</div>
+      <div class="form-grid"><div class="labelled span-2"><label>Pusula İşlem Raporu (.xlsx, .xls)</label><input id="pcFile" type="file" class="input" accept=".xlsx,.xls,.csv"></div>
+      <div class="labelled"><label>Asil: başlangıç</label><input id="pcFrom" type="datetime-local" class="input"></div><div class="labelled"><label>Asil: bitiş</label><input id="pcTo" type="datetime-local" class="input" value="${dl(Date.now()+60000)}"></div></div>
+      <div id="pcResult" style="margin-top:10px"><div class="muted">Dosya seçin.</div></div>`,null);
+    document.querySelector('#modalRoot .modal').style.width='min(1300px,98vw)';
+    const out=document.getElementById('pcResult');
+    const fm=(v,c)=>c==='TL'?money(v):`${qty(v)} ${c}`,sg=(v,c)=>`<span style="color:${v<0?'#c0262d':'#16803c'};font-weight:700">${v>0?'+':''}${fm(v,c)}</span>`;
+    const tb=(head,rows)=>`<div class="table-wrap"><table class="table" style="min-width:0"><thead><tr>${head}</tr></thead><tbody>${rows||'<tr><td colspan="9" class="muted">Yok</td></tr>'}</tbody></table></div>`;
+    const dt=x=>x.src==='pusula'?esc(x.rawDate||(x.date?trDate(x.date):'')):(x.date?esc(trDate(x.date)):'');
+    const draw=()=>{
+      if(!ctx.moves)return;const A=asilKasaMovesV8(new Date(document.getElementById('pcFrom').value||0).toISOString(),new Date(document.getElementById('pcTo').value||Date.now()).toISOString());
+      const r=AsilPusulaCompare.compare(ctx.moves,A);ctx.last=r;
+      const sum=l=>{const t={};l.forEach(x=>{t[x.cur]=(t[x.cur]||0)+x.amount;});return Object.entries(t).map(([c,v])=>sg(Math.round(v*100)/100,c)).join(' · ')||'0';};
+      const nearSum={};r.near.forEach(n=>{nearSum[n.p.cur]=(nearSum[n.p.cur]||0)+n.diff;});
+      out.innerHTML=`<div class="notice" style="margin:6px 0;border-color:#16803c"><b>KARŞILAŞTIRMA SONUCU</b> (hiçbir kayıt değiştirilmedi) · ${esc(ctx.file)} · Pusula: ${ctx.moves.length} nakit hareketi · Asil: ${A.length} kasa hareketi · Eşleşen: ${r.matched.length}</div>
+        ${tb('<th>Döviz</th><th class="num">Pusula kasa hareketi</th><th class="num">Asil kasa hareketi</th><th class="num">Fark (Asil − Pusula)</th>',r.summary.map(s=>`<tr><td><b>${esc(s.cur)}</b></td><td class="num">${fm(s.pusula,s.cur)}</td><td class="num">${fm(s.asil,s.cur)}</td><td class="num">${Math.abs(s.diff)<0.01?'✓':sg(s.diff,s.cur)}</td></tr>`).join(''))}
+        <div class="muted" style="font-size:13px;margin-top:4px">Farkın kaynağı: Asil'de fazla ${sum(r.onlyAsil)} · Pusula'da fazla (Asil'e etkisi) ${sum(r.onlyPusula.map(x=>({...x,amount:-x.amount})))} · tutarı farklı ${Object.entries(nearSum).map(([c,v])=>sg(Math.round(v*100)/100,c)).join(' · ')||'0'}</div>
+        <h3 style="margin:14px 0 6px;color:#c0262d">Pusula'da var, Asil'de yok: ${r.onlyPusula.length}</h3>
+        ${tb('<th>Tarih</th><th>Tür</th><th>Cari</th><th>Açıklama / Satış No</th><th class="num">Kasa</th>',r.onlyPusula.map(x=>`<tr><td>${dt(x)}</td><td>${esc(x.tip==='NT'?'Giriş':'Çıkış')}</td><td>${esc(x.party)}</td><td>${esc([x.desc,x.doc&&('Satış '+x.doc)].filter(Boolean).join(' · '))}</td><td class="num">${sg(x.amount,x.cur)}</td></tr>`).join(''))}
+        <h3 style="margin:14px 0 6px;color:#c0262d">Asil'de var, Pusula'da yok: ${r.onlyAsil.length}</h3>
+        ${tb('<th>Tarih</th><th>Belge</th><th>İşlem</th><th>Cari</th><th class="num">Kasa</th>',r.onlyAsil.map(x=>`<tr><td>${dt(x)}</td><td><b>${esc(x.doc)}</b></td><td>${esc(x.desc)}</td><td>${esc(x.party)}</td><td class="num">${sg(x.amount,x.cur)}</td></tr>`).join(''))}
+        <h3 style="margin:14px 0 6px;color:#b26b00">Tutarı farklı: ${r.near.length}</h3>
+        ${tb('<th>Pusula</th><th>Asil</th><th class="num">Pusula</th><th class="num">Asil</th><th class="num">Fark</th>',r.near.map(n=>`<tr><td>${dt(n.p)} · ${esc(n.p.party)} ${esc(n.p.desc||'')}</td><td>${dt(n.a)} · <b>${esc(n.a.doc)}</b> ${esc(n.a.desc)}</td><td class="num">${fm(n.p.amount,n.p.cur)}</td><td class="num">${fm(n.a.amount,n.a.cur)}</td><td class="num">${sg(n.diff,n.p.cur)}</td></tr>`).join(''))}
+        <div style="margin-top:10px"><button class="btn btn-outline" type="button" id="pcCsv">Excel (CSV) indir</button></div>`;
+      document.getElementById('pcCsv')?.addEventListener('click',()=>{const rows=[['Durum','Tarih','Belge / Cari','Açıklama','Döviz','Pusula','Asil','Fark']];
+        r.onlyPusula.forEach(x=>rows.push(["Pusula'da var Asil'de yok",x.rawDate||x.date,x.party,[x.desc,x.doc].filter(Boolean).join(' · '),x.cur,x.amount,'',-x.amount]));
+        r.onlyAsil.forEach(x=>rows.push(["Asil'de var Pusula'da yok",x.date,x.doc+' '+x.party,x.desc,x.cur,'',x.amount,x.amount]));
+        r.near.forEach(n=>rows.push(['Tutarı farklı',n.a.date,n.a.doc+' / '+n.p.party,n.a.desc,n.p.cur,n.p.amount,n.a.amount,n.diff]));
+        downloadText('\ufeff'+rows.map(x=>x.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n'),'pusula-kasa-karsilastirma.csv','text/csv;charset=utf-8');});
+    };
+    document.getElementById('pcFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;ctx.file=f.name;out.innerHTML='<div class="muted">Dosya okunuyor…</div>';
+      try{const X=await loadXlsxV7();const wb=X.read(await f.arrayBuffer(),{type:'array',cellDates:false});let res=null;
+        for(const n of wb.SheetNames){const r=AsilPusulaCompare.parsePusula(X.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''}));if(r.ok&&r.moves.length){res=r;break;}if(!res)res=r;}
+        if(!res.ok)return out.innerHTML=`<div class="notice" style="color:#c0262d">${esc(res.error)}</div>`;
+        ctx.moves=res.moves;const ds=res.moves.map(x=>Date.parse(x.date)).filter(isFinite);if(ds.length)document.getElementById('pcFrom').value=dl(Math.min(...ds)-30*60000);draw();
+      }catch(err){out.innerHTML=`<div class="notice" style="color:#c0262d">Dosya okunamadı: ${esc(err?.message||err)}</div>`;}});
+    ['pcFrom','pcTo'].forEach(id=>document.getElementById(id).addEventListener('change',draw));
+  }
   function openPusulaReportV660(type){
+    if(type==='pusula_compare')return openPusulaCompareV8();
     if(type==='balance_sheet')return openBalanceSheet();
     if(type==='patron')return openPatronReport();
     const today=localDayV7(),needs=type==='account_statement';
@@ -6240,7 +6290,7 @@ function stockSummaryView(){
       ['sales_general','SATIŞ RAPORU GENEL'],['sales_detail','SATIŞ RAPORU DETAY'],['sales_summary','SATIŞ RAPORU ÖZET'],['balance_list','BAKİYE LİSTESİ'],['balance_sheet','BİLANÇO'],['transaction','İŞLEM RAPORU'],
       ['daily_inout','GÜNLÜK GİRİŞ ÇIKIŞ RAPORU'],['product_analysis','ÜRÜN SATIŞ ANALİZİ'],['account_statement','HESAP EKSTRESİ'],['fx','DÖVİZ ALIŞ SATIŞ RAPORU'],['cash','KASA RAPORU'],['sales_karat','SATIŞ RAPORU AYAR'],
       ['expense','GİDER RAPORU'],['cash_inout','NAKİT GİRİŞ ÇIKIŞ RAPORU'],['sales_producer','SATIŞ RAPORU ÜRETİCİYE GÖRE'],['sales_profit','SATIŞ KÂR RAPORU'],['expense_yearly','GİDER RAPORU YILLIK'],
-      ['gold_sales','ALTIN SATIŞ RAPORU'],['sales_day','SATIŞ GÜN RAPORU'],['patron','PATRON RAPORU'],['general_sales','GENEL SATIŞ RAPORU'],['special','PUSULA ÖZEL RAPORLAR'],['open_position','AÇIK POZİSYON'],['personnel_sales','PERSONEL SATIŞ VE PRİM RAPORU'],['data_check','VERİ KONTROL (HATALI GİRİŞ TARAMASI)']
+      ['gold_sales','ALTIN SATIŞ RAPORU'],['sales_day','SATIŞ GÜN RAPORU'],['patron','PATRON RAPORU'],['general_sales','GENEL SATIŞ RAPORU'],['special','PUSULA ÖZEL RAPORLAR'],['open_position','AÇIK POZİSYON'],['personnel_sales','PERSONEL SATIŞ VE PRİM RAPORU'],['data_check','VERİ KONTROL (HATALI GİRİŞ TARAMASI)'],['pusula_compare','PUSULA İLE KASA KARŞILAŞTIRMA']
     ];
     return `<div class="page-title"><div><h1>Raporlar</h1><p>Pusula düzenindeki raporlar. Taş raporları bu menüye eklenmedi.</p></div></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px">

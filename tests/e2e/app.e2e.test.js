@@ -2087,6 +2087,47 @@ test('veri kontrol: kasa — çift yazılan, belgesi iptal edilip duran, satış
   await p.context().close();
 });
 
+test('Pusula ile kasa karşılaştırma: Pusula işlem raporu yüklenir; eksik, fazla ve tutarı farklı kasa hareketleri listelenir; veri değişmez', async () => {
+  const XLSX = require('xlsx'); const os = require('node:os'); const path = require('node:path'); const fs = require('node:fs');
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.context().close();
+  const st = fb.db.state, cash = st.cashAccounts.find((a) => a.currency === 'TL');
+  const base = Math.floor((Date.now() - 2 * 3600e3) / 60000) * 60000;
+  const t = (h, m = 0) => new Date(base + ((h - 9) * 60 + m) * 60000); // 2 saat öncesinden itibaren
+  const fm = (id, dir, amt, doc, when) => ({ id, period: st.activePeriod, date: when.toISOString(), direction: dir, type: 'Nakit', accountKind: 'Kasa', accountId: cash.id, accountName: cash.name, amount: amt, accountAmount: amt, accountCurrency: 'TL', tlAmount: amt, sourceDocNo: doc });
+  st.financeMoves = [fm('FIN-C1', 'Giriş', 10570, 'SAT-9101', t(9, 5)), fm('FIN-C2', 'Çıkış', 1100, 'DA-9102', t(9, 10)), fm('FIN-C3', 'Giriş', 23186, 'NT-9103', t(9, 20)), ...(st.financeMoves || [])];
+  fb.db.state = st;
+  const ds = (d) => `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:00`;
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pusula-')), 'islem.xlsx');
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['FIRMA UNVANI', 'TIP', 'TARIHSAAT', 'RY', 'MIKTAR', 'Milyem', 'Has', 'Kur/Fiyat', 'Kur/Iscilik', 'Birim', 'TUTAR', '', 'Aciklama', 'miktar', 'tutar', 'iscilik', 'Sat.No'],
+    ['0000002 - PESIN MUSTERI', 'NT', ds(t(9, 5)), '', '', '', '', '', 1, 'TL.', 10570, '', '9101', 10570, 10570, '', 9101],
+    ['0000008 - DOVIZ A-S', 'NO', ds(t(9, 10)), '', '', '', '', '', 1, 'TL.', 1090, '', '', 1090, 1090, '', 0],
+    ['0000361 - TEST BANKA', 'NO', ds(t(9, 30)), '', '', '', '', '', 1, 'TL.', 47121, '', 'YAZILMAMIŞ', 47121, 47121, '', 0],
+  ]), 'Sayfa1');
+  XLSX.writeFile(wb, file);
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="reports"],[data-go="reports"]').click(); });
+  await p.click('[data-pusula-report="pusula_compare"]');
+  await p.waitForSelector('#pcFile');
+  await p.setInputFiles('#pcFile', file);
+  await p.waitForFunction(() => /KARŞILAŞTIRMA SONUCU/.test(document.getElementById('pcResult').innerText), null, { timeout: 15000 });
+  const txt = await p.innerText('#pcResult');
+  assert.match(txt, /Pusula'da var, Asil'de yok: 1/, txt.slice(0, 1500));
+  assert.match(txt, /YAZILMAMIŞ/);
+  assert.match(txt, /Asil'de var, Pusula'da yok: 1/); assert.match(txt, /NT-9103/);
+  assert.match(txt, /Tutarı farklı: 1/); assert.match(txt, /DA-9102/);
+  assert.match(txt, /Eşleşen: 1/);
+  // Fark (Asil − Pusula) = +23.186 + 47.121 − 10 = 70.297
+  assert.match(txt, /\+70\.297,00/);
+  await p.waitForTimeout(500);
+  assert.equal((fb.db.state.financeMoves || []).filter((f) => /^FIN-C/.test(f.id)).length, 3, 'veri değişmemeli');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('gelen havale aynı tutarlı döviz satışıyla eşleşse de Gelen Havaleler listesinde çıkar (yalnız satış eşleşmesi gizler)', async () => {
   const fb = createFakeFirebase();
   let p = await newDevice(browser, appUrl, fb);
