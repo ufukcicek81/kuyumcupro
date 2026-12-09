@@ -3619,6 +3619,30 @@ test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 �
   assert.ok(Math.abs(Number(r.mv.credit) - 4.815) < 0.001, 'credit ' + r.mv.credit);
 });
 
+test('stok kartı düzeltilince (ziynet lira sabit milyem 4,62 → 6420) açık stoktaki birikmiş HAS adetten yeniden kurulur', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.context().close();
+  const st = fb.db.state;
+  st.stockCardsMaster = [...(st.stockCardsMaster || []), { id: 'SC-ZL', productGroup: 'ZİYNET', productCode: 'ZLT', pusulaCode: 'ZLT', code: 'ZLT', productDefinition: 'ZIYNET LIRA TEST', name: 'ZIYNET LIRA TEST', stockTrackingUnit: 'HAS', workmanshipTrackingUnit: 'HAS', unit12: 'AD', fixedMilyem: 4.62, purity: '916', zGram: 7, ziynet: true, countedTracking: true }];
+  st.openStocks = [...(st.openStocks || []), { id: 'OPEN-ZL', period: st.activePeriod, name: 'ZIYNET LIRA TEST', productCode: 'ZLT', pusulaCode: 'ZLT', stockCardId: 'SC-ZL', unit: 'ADET', amount: 2, count: 2, hasWeight: 0, zGram: 7, displayAyar: 916 }];
+  fb.db.state = st;
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="stocks"],[data-go="stocks"]').click(); });
+  await p.evaluate(() => document.querySelector('[data-stock-view="cards"]').click());
+  await p.waitForSelector('[data-edit-stockcard="SC-ZL"]', { state: 'attached' });
+  await p.evaluate(() => document.querySelector('[data-edit-stockcard="SC-ZL"]').click());
+  await p.waitForSelector('#scFixedMilyem');
+  await p.fill('#scFixedMilyem', '6420'); await p.fill('#scZGram', '7.015');
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && Number((fb.db.state.openStocks || []).find((o) => o.id === 'OPEN-ZL')?.hasWeight || 0) < 12; i++) await p.waitForTimeout(250);
+  const o = fb.db.state.openStocks.find((x) => x.id === 'OPEN-ZL');
+  assert.equal(o.hasWeight, 12.84, '2 adet × 6,42 HAS'); assert.equal(o.amount, 2, 'adet değişmez');
+  assert.ok((fb.db.state.audits || []).some((a) => /açık stok HAS düzeltildi: 0 → 12,84/.test(a.action || '')));
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('stok dönüştür: 3 adet kaynak ziynet → 3 adet hedef; miktarlar ve maliyet taşınır, hareketlerde görünür', async () => {
   const fb = createFakeFirebase();
   let p = await newDevice(browser, appUrl, fb);
