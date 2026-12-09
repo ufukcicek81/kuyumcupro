@@ -7750,6 +7750,18 @@ function stockSummaryView(){
     const nums=[...(state.stockCardsMaster||[]).flatMap(c=>[c.productCode,c.pusulaCode,c.code]),...(state.openStocks||[]).flatMap(o=>[o.productCode,o.pusulaCode])].map(x=>String(x||'').trim()).filter(x=>/^\d+$/.test(x)).map(Number);
     return String((nums.length?Math.max(...nums):0)+1);
   }
+  /* Adetli (ziynet / gram altın) kartın adet başı HAS'ı: satış/alış ekranındaki hesapla aynı (ziynetCardTradeItemsV7). */
+  function cardUnitHasV8(c){const fm=Number(c.fixedMilyem||c.purity||0);let zGram=Number(c.zGram||0),purity=fm;if(fm>1000){if(zGram>0)purity=fm/zGram;else{zGram=1;purity=fm;}}if(!purity)return 0;if(!zGram)zGram=1;return zGram*purity/1000;}
+  function rebuildOpenHasFromCardV8(c){
+    if(!(c.ziynet||c.countedTracking||String(c.unit12||'').toUpperCase()==='AD'))return;
+    const per=cardUnitHasV8(c);if(!(per>0))return;const code=String(c.pusulaCode||c.productCode||c.code||'').toUpperCase();
+    const list=(state.openStocks||[]).filter(o=>o.period===state.activePeriod&&String(o.unit||'ADET').toUpperCase()==='ADET'&&(o.stockCardId===c.id||(code&&String(o.pusulaCode||o.productCode||'').toUpperCase()===code)));
+    const ch=list.map(o=>({o,from:Number(o.hasWeight||0),to:Math.round(Number(o.amount||0)*per*1e6)/1e6})).filter(x=>Math.abs(x.from-x.to)>0.0005);
+    if(!ch.length)return;
+    if(!confirm(`Açık stoktaki HAS, kartın yeni değerine göre (adet başı ${qty(per)} HAS) düzeltilsin mi?\n\n${ch.map(x=>`${x.o.name}: ${qty(x.o.amount)} adet · ${qty(x.from)} → ${qty(x.to)} HAS`).join('\n')}\n\nAdet, kasa ve cari değişmez.`))return;
+    ch.forEach(x=>{x.o.hasWeight=x.to;x.o.zGram=Number(c.zGram||x.o.zGram||0);x.o.displayAyar=Math.round(per*1000*1000)/1000;audit(`${x.o.name} açık stok HAS düzeltildi: ${qty(x.from)} → ${qty(x.to)} (kart: adet başı ${qty(per)} HAS)`,'Stok');});
+    toast(`${ch.length} açık stoğun HAS değeri düzeltildi`);
+  }
   function openStockCardModal(editId=''){
     const existing=editId?getStockCard(editId):null;
     const v=(key,def='')=>existing?.[key] ?? def;
@@ -7791,7 +7803,10 @@ function stockSummaryView(){
       {const err=stockCardMilyemErrorV8({purity,fixedMilyem,ziynet:bool('scZiynet'),zGram:num('scZGram')});if(err)return toast(err,'err');}
       const c=existing||{id:uid('SC')}; Object.assign(c,{productGroup,productCode,productDefinition,stockTrackingUnit:g('scStockUnit').value,workmanshipTrackingUnit:g('scWorkUnit').value,unit12:g('scUnit12').value,fixedMilyem,fixedPrice:num('scFixedPrice'),canChangePurity:bool('scCanChange'),ziynet:bool('scZiynet'),workmanshipIncluded:bool('scWorkIncluded'),countedTracking:bool('scCounted'),hideFromSale:bool('scHideSale'),showGoldPrice:bool('scShowGold'),formula:g('scFormula').value,internetName:g('scInternetName').value,ftWorkmanshipMin:num('scFtMin'),ftWorkmanshipMax:num('scFtMax'),ftDescription:g('scFtDesc').value,zGram:num('scZGram'),minPrice:num('scMinPrice'),maxPrice:num('scMaxPrice'),kHasWorkMin:num('scKHasMin'),kHasWorkMax:num('scKHasMax')});
       c.pusulaCode=productCode; c.code=productCode; c.name=productDefinition; c.productType=productGroup==='ALTIN'?'Altın Mamul':(productGroup==='ZİYNET'?'Ziynet':productGroup.charAt(0)+productGroup.slice(1).toLowerCase()); c.group=productGroup; c.category=productDefinition; c.subCategory=''; c.karat=String(purity); c.purity=String(purity); c.unit=c.unit12==='GR'?'Gram':(c.unit12==='AD'?'Adet':c.unit12); c.workmanshipType=c.workmanshipTrackingUnit;
-      if(!existing)state.stockCardsMaster.push(c); audit(`${productDefinition} stok kartı ${existing?'güncellendi':'tanımlandı'}`,'Tanımlamalar'); closeModal(); save(); stockView='cards'; render();
+      if(!existing)state.stockCardsMaster.push(c); audit(`${productDefinition} stok kartı ${existing?'güncellendi':'tanımlandı'}`,'Tanımlamalar');
+      // Adetli kartın milyemi / Z.Gram'ı düzeltildiyse açık stoktaki birikmiş HAS da adetten yeniden kurulur (onay ile).
+      if(existing)rebuildOpenHasFromCardV8(c);
+      closeModal(); save(); stockView='cards'; render();
     },existing?'GÜNCELLE':'KAYIT');
   }
 
