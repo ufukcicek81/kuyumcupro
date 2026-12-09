@@ -10249,9 +10249,11 @@ function stockSummaryView(){
       const fromUnit=()=>{const gr=Number(w?.value||0),up=Number(u?.value||0);if(c&&gr>0&&up>0){c.value=String(Math.round(gr*up*100)/100);calc();}};
       w?.addEventListener('input',fromUnit);u?.addEventListener('input',fromUnit);fromUnit();
       // Enter: Gram → Gram Fiyatı (doluysa doğrudan kaydet); Gram Fiyatı / Maliyet / Satış → kaydet
-      document.getElementById('modalRoot')?.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target?.id;if(!['spWeight','spUnit','spCost','spSale'].includes(id))return;e.preventDefault();e.stopImmediatePropagation();
+      // Enter: Gram → Gram Fiyatı → (boşsa Maliyet) → Kâr Yüzdesi → kaydet. Satış kutusunda Enter da kaydeder.
+      document.getElementById('modalRoot')?.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target?.id;if(!['spWeight','spUnit','spCost','spMargin','spSale'].includes(id))return;e.preventDefault();e.stopImmediatePropagation();
         if(id==='spWeight'){u?.focus();u?.select?.();return;}
         if(id==='spUnit'&&!(Number(u?.value||0)>0)){c?.focus();c?.select?.();return;}
+        if(id==='spUnit'||id==='spCost'){m?.focus();m?.select?.();return;}
         document.getElementById('modalConfirm')?.click();},true);
       if(document.getElementById('spSerialMode')?.checked&&document.getElementById('spName')?.value)setTimeout(()=>{w?.focus();w?.select?.();},40);
       const fields=()=>{const g=t?.value||'';document.querySelectorAll('#modalRoot .sp-diamond').forEach(e=>{e.style.display=/Pırlanta|Elmas/.test(g)?'':'none';});document.querySelectorAll('#modalRoot .sp-watch').forEach(e=>{if(e.querySelector('#spRfid'))return;e.style.display=/Saat|Pırlanta|Elmas/.test(g)?'':'none';});};

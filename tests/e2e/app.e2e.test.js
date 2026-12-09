@@ -3451,6 +3451,8 @@ test('özel ürün seri giriş: gram × gram fiyatı = maliyet; Enter ile kayded
   await p.focus('#spWeight'); await p.keyboard.press('Enter');
   assert.equal(await p.evaluate(() => document.activeElement.id), 'spUnit', 'Gram → Enter → Gram Fiyatı');
   await p.keyboard.press('Enter');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'spMargin', 'Gram Fiyatı → Enter → Kâr Yüzdesi');
+  await p.keyboard.press('Enter');
   for (let i = 0; i < 40 && !(fb.db.state.stocks || []).some((x) => x.code === code1); i++) await p.waitForTimeout(250);
   const s1 = fb.db.state.stocks.find((x) => x.code === code1);
   assert.ok(s1 && s1.costTl === 350 && s1.salePriceTl === 700 && s1.amount === 3.5, 'ilk ürün kaydedilmeli');
@@ -3462,7 +3464,7 @@ test('özel ürün seri giriş: gram × gram fiyatı = maliyet; Enter ile kayded
   assert.equal(await p.evaluate(() => document.activeElement.id), 'spWeight', 'imleç Gram kutusunda');
   assert.equal(await p.evaluate(() => document.body.dataset.screen), 'barcode', 'barkod ekranında kalınmalı');
   const code2 = await p.inputValue('#spCode');
-  await p.keyboard.type('2'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter');
+  await p.keyboard.type('2'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter');
   for (let i = 0; i < 40 && !(fb.db.state.stocks || []).some((x) => x.code === code2); i++) await p.waitForTimeout(250);
   assert.equal(code1, 'GUM0005288'); assert.equal(code2, 'GUM0005289', 'seri numara devam eder');
   assert.equal(fb.db.state.settings.specialLastNoV8.GUM, 5287);
@@ -3470,7 +3472,7 @@ test('özel ürün seri giriş: gram × gram fiyatı = maliyet; Enter ile kayded
   assert.ok(s2 && s2.costTl === 200 && s2.salePriceTl === 400 && s2.name === 'GÜMÜŞ ALYANS' && s2.mamulType === 'ALYANS', 'ikinci ürün aynı seçimlerle');
   // seri giriş kapatılınca pencere tekrar açılmaz
   await p.waitForSelector('#spSerialMode', { state: 'attached' });
-  await p.evaluate(() => { document.getElementById('spSerialMode').checked = false; }); await p.fill('#spWeight', '1'); await p.focus('#spWeight'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter');
+  await p.evaluate(() => { document.getElementById('spSerialMode').checked = false; }); await p.fill('#spWeight', '1'); await p.focus('#spWeight'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter');
   await p.waitForTimeout(1500);
   assert.equal(await p.$('#spName'), null, 'seri giriş kapalıyken pencere kapanır');
   assert.deepEqual(p.errors, []);
