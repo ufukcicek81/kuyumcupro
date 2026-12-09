@@ -3428,6 +3428,55 @@ test('özel ürün: alış / satış döviz cinsi seçilir (USD etikete USD yaza
   await p.context().close();
 });
 
+test('özel ürün seri giriş: gram × gram fiyatı = maliyet; Enter ile kaydedilir, pencere seçimler korunarak yeniden açılır, barkod ekranında kalınır', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { window.open = () => ({ document: { open() {}, write() {}, close() {} }, focus() {}, print() {}, close() {} }); });
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="barcode"],[data-go="barcode"]').click(); });
+  await p.waitForSelector('#bcNewSpecial');
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.getElementById('bcNewSpecial').click(); });
+  await p.waitForSelector('#spName');
+  await p.selectOption('#spType', 'Gümüş');
+  // Pusula'daki son numara 5287 → sıradaki barkod GUM0005288
+  p.removeAllListeners('dialog'); p.once('dialog', (d) => d.accept('5287'));
+  await p.click('#spLastNo');
+  await p.waitForFunction(() => document.getElementById('spCode').value === 'GUM0005288');
+  p.on('dialog', (d) => d.accept());
+  await p.fill('#spMamul', 'ALYANS'); await p.fill('#spName', 'GÜMÜŞ ALYANS');
+  await p.fill('#spUnit', '100');
+  await p.fill('#spWeight', '3.5'); await p.dispatchEvent('#spWeight', 'input');
+  assert.equal(await p.inputValue('#spCost'), '350', 'maliyet = 3,5 × 100');
+  assert.equal(await p.inputValue('#spSale'), '700', 'kâr %100');
+  const code1 = await p.inputValue('#spCode');
+  await p.focus('#spWeight'); await p.keyboard.press('Enter');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'spUnit', 'Gram → Enter → Gram Fiyatı');
+  await p.keyboard.press('Enter');
+  for (let i = 0; i < 40 && !(fb.db.state.stocks || []).some((x) => x.code === code1); i++) await p.waitForTimeout(250);
+  const s1 = fb.db.state.stocks.find((x) => x.code === code1);
+  assert.ok(s1 && s1.costTl === 350 && s1.salePriceTl === 700 && s1.amount === 3.5, 'ilk ürün kaydedilmeli');
+  // pencere yeniden açıldı: seçimler korunur, gram boş, kod bir sonraki, imleç Gram'da
+  await p.waitForFunction((c) => document.getElementById('spCode') && document.getElementById('spCode').value !== c, code1, { timeout: 5000 });
+  assert.equal(await p.inputValue('#spType'), 'Gümüş'); assert.equal(await p.inputValue('#spMamul'), 'ALYANS'); assert.equal(await p.inputValue('#spName'), 'GÜMÜŞ ALYANS');
+  assert.equal(await p.inputValue('#spUnit'), '100'); assert.equal(await p.inputValue('#spWeight'), '');
+  await p.waitForTimeout(100);
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'spWeight', 'imleç Gram kutusunda');
+  assert.equal(await p.evaluate(() => document.body.dataset.screen), 'barcode', 'barkod ekranında kalınmalı');
+  const code2 = await p.inputValue('#spCode');
+  await p.keyboard.type('2'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter');
+  for (let i = 0; i < 40 && !(fb.db.state.stocks || []).some((x) => x.code === code2); i++) await p.waitForTimeout(250);
+  assert.equal(code1, 'GUM0005288'); assert.equal(code2, 'GUM0005289', 'seri numara devam eder');
+  assert.equal(fb.db.state.settings.specialLastNoV8.GUM, 5287);
+  const s2 = fb.db.state.stocks.find((x) => x.code === code2);
+  assert.ok(s2 && s2.costTl === 200 && s2.salePriceTl === 400 && s2.name === 'GÜMÜŞ ALYANS' && s2.mamulType === 'ALYANS', 'ikinci ürün aynı seçimlerle');
+  // seri giriş kapatılınca pencere tekrar açılmaz
+  await p.waitForSelector('#spSerialMode', { state: 'attached' });
+  await p.evaluate(() => { document.getElementById('spSerialMode').checked = false; }); await p.fill('#spWeight', '1'); await p.focus('#spWeight'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter');
+  await p.waitForTimeout(1500);
+  assert.equal(await p.$('#spName'), null, 'seri giriş kapalıyken pencere kapanır');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('etiket ayarları: özel ürün etiket ayarları (yazı tipi, kalınlık, boyut) kaydedilir', async () => {
   const fb = createFakeFirebase();
   const p = await newDevice(browser, appUrl, fb);
