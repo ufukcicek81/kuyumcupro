@@ -2543,6 +2543,24 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
     document.addEventListener('keydown',key,true);
     if(onConfirm)document.getElementById('modalConfirm')?.addEventListener('click',back);
   }
+  /* Satış ekranından yapılan altın / ziynet alışının ayrıntısı: kalemler + Fiş Yazdır / Düzelt / İptal. */
+  function openBuyHistPopV8(b){
+    const host=document.getElementById('modalRoot');if(!host)return;document.getElementById('saleHistPop')?.remove();
+    const pop=document.createElement('div');pop.id='saleHistPop';pop.style.cssText='position:fixed;inset:0;z-index:4000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px';
+    pop.innerHTML=`<div class="card" style="width:min(680px,96vw);max-height:90vh;overflow:auto;position:relative"><button class="btn btn-outline btn-sm" type="button" id="buyHistPopX" style="position:absolute;top:8px;right:8px">×</button><h3 style="margin:0 0 8px">Alış — ${esc(b.docNo)}</h3>
+      <div class="summary-row"><span>Tarih</span><strong>${trDate(b.date)}</strong></div><div class="summary-row"><span>Müşteri</span><strong>${esc(state.customers.find(c=>c.id===b.customerId)?.name||b.customer||'Peşin')}</strong></div><div class="summary-row"><span>Personel</span><strong>${esc(b.user||'')}</strong></div>
+      <div class="table-wrap" style="margin-top:8px"><table class="table" style="min-width:0"><thead><tr><th>Ürün</th><th class="num">Miktar</th><th class="num">HAS</th><th class="num">Tutar</th></tr></thead><tbody>${b.items.map(x=>`<tr><td>${esc(x.item)}</td><td class="num">${qty(x.quantity)} ${esc(x.unit||'')}</td><td class="num">${qty(x.totalHas||0)}</td><td class="num">${money(x.totalTL||0)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="summary-row total"><span>Müşteriye ödenen</span><strong>${money(b.total)}</strong></div>
+      <div class="addon-actions" style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-outline" type="button" id="bhpPrint">🖨 Fiş Yazdır</button><button class="btn btn-primary" type="button" id="bhpEdit">Düzelt</button><button class="btn btn-danger" type="button" id="bhpCancel">İptal</button></div></div>`;
+    host.appendChild(pop);
+    const close=()=>{pop.remove();document.removeEventListener('keydown',k,true);};
+    const k=e=>{if(!document.contains(pop))return document.removeEventListener('keydown',k,true);if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}};
+    document.addEventListener('keydown',k,true);pop.addEventListener('click',e=>{if(e.target===pop)close();});
+    document.getElementById('buyHistPopX').onclick=close;
+    document.getElementById('bhpPrint').onclick=()=>printReceiptDocV7({kind:'trade',ids:b.items.map(x=>x.id)});
+    document.getElementById('bhpEdit').onclick=()=>{close();editSaleScreenPurchaseV7(b.docNo);hookReturnToSaleHistV8(false);};
+    document.getElementById('bhpCancel').onclick=()=>{close();cancelSaleScreenPurchaseV7(b.docNo);hookReturnToSaleHistV8(true);};
+  }
   function openSaleHistPopV7(id){
     const s=state.sales.find(x=>x.id===id);if(!s)return;const host=document.getElementById('modalRoot');if(!host)return viewSaleRecord(id);
     document.getElementById('saleHistPop')?.remove();
@@ -2696,7 +2714,8 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
     };
     const draw=()=>{
       saleHistFilterV8={};['saleHistSearch','saleHistFrom','saleHistTo','saleHistPay','saleHistBank'].forEach(id=>{saleHistFilterV8[id]=$(id)?.value||'';});
-      const term=String($('saleHistSearch').value||'').toLocaleUpperCase('tr-TR').trim(),from=$('saleHistFrom').value,to=$('saleHistTo').value,pay=$('saleHistPay').value,bank=$('saleHistBank').value;
+      const fold=v=>String(v||'').toLocaleUpperCase('tr-TR').replace(/İ/g,'I').replace(/Ş/g,'S').replace(/Ğ/g,'G').replace(/Ü/g,'U').replace(/Ö/g,'O').replace(/Ç/g,'C');
+      const term=fold($('saleHistSearch').value).trim(),from=$('saleHistFrom').value,to=$('saleHistTo').value,pay=$('saleHistPay').value,bank=$('saleHistBank').value;
       const filtered=all.filter(s=>{
         const d=String(s.date||'').slice(0,10);
         if(!from&&!to&&s.period!==state.activePeriod)return false;
@@ -2706,23 +2725,23 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
         if(bank&&!parts.some(x=>x.bank===bank))return false;
         if(!term)return true;
         const c=state.customers.find(x=>x.id===s.customerId);
-        return [s.docNo,c?.name,s.salesperson,...parts.map(x=>x.bank),...(s.lines||[]).flatMap(l=>[l.code,l.name]),...(s.returnItems||[]).flatMap(r=>[r.itemCode,r.itemName,r.originalSaleDoc])].join(' ').toLocaleUpperCase('tr-TR').includes(term);
+        return [s.docNo,c?.name,s.salesperson,...parts.map(x=>x.bank),...(s.lines||[]).flatMap(l=>[l.code,l.name]),...(s.returnItems||[]).flatMap(r=>[r.itemCode,r.itemName,r.originalSaleDoc])].map(fold).join(' ').includes(term);
       });
       const fBuys=buys.filter(b=>{
         const d=String(b.date||'').slice(0,10);
         if(!from&&!to&&b.period!==state.activePeriod)return false;
         if(from&&d<from)return false;if(to&&d>to)return false;
         if(bank||(pay&&pay!=='Altın'))return false;
-        return !term||[b.docNo,b.customer,b.user,...b.items.map(x=>x.item)].join(' ').toLocaleUpperCase('tr-TR').includes(term);
+        return !term||[b.docNo,b.customer,b.user,...b.items.map(x=>x.item)].map(fold).join(' ').includes(term);
       });
       const buyTotal=fBuys.reduce((a,b)=>a+b.total,0);
       const sums={};let total=0;
       filtered.forEach(s=>{total+=Number(s.total||0);salePaymentPartsV7(s).forEach(x=>{const k=x.kind+(x.bank?' · '+x.bank:'');sums[k]=(sums[k]||0)+x.amount;});});
       $('saleHistSummary').innerHTML=`<span class="badge gold" style="font-size:14px">${filtered.length} satış · ${money(total)}</span>`+(fBuys.length?`<span class="badge red" style="font-size:14px">${fBuys.length} altın/ziynet alış · ${money(buyTotal)}</span>`:'')+Object.entries(sums).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="badge" style="font-size:13px">${esc(k)}: ${money(v)}</span>`).join('');
       const rows=[...filtered.map(s=>({date:s.date,s})),...fBuys.map(b=>({date:b.date,b}))].sort((x,y)=>String(y.date).localeCompare(String(x.date)));lastRows=rows;
-      const buyRow=b=>`<tr class="sale-hist-buy"><td><strong>${esc(b.docNo)}</strong> <span class="badge red">ALIŞ</span></td><td>${trDate(b.date)}</td><td>${esc(state.customers.find(c=>c.id===b.customerId)?.name||b.customer||'Peşin')}</td><td>${esc(b.user||'')}</td><td>${b.items.map(x=>`<span class="badge" style="margin:1px">${esc(x.item)} · ${qty(x.quantity)} ${esc(x.unit||'')}</span>`).join(' ')}</td><td class="num"><strong>−${money(b.total)}</strong></td><td><div style="display:flex;gap:6px;flex-wrap:nowrap"><button class="btn btn-primary" data-buy-edit="${esc(b.docNo)}">Düzelt</button><button class="btn btn-danger" data-buy-cancel="${esc(b.docNo)}">İptal</button></div></td></tr>`;
+      const buyRow=b=>`<tr class="sale-hist-buy" data-buy-row="${esc(b.docNo)}" style="cursor:pointer" title="Ayrıntı için tıklayın"><td><strong>${esc(b.docNo)}</strong> <span class="badge red">ALIŞ</span></td><td>${trDate(b.date)}</td><td>${esc(state.customers.find(c=>c.id===b.customerId)?.name||b.customer||'Peşin')}</td><td>${esc(b.user||'')}</td><td>${b.items.map(x=>`<span class="badge" style="margin:1px">${esc(x.item)} · ${qty(x.quantity)} ${esc(x.unit||'')}</span>`).join(' ')}</td><td class="num"><strong>−${money(b.total)}</strong></td><td><div style="display:flex;gap:6px;flex-wrap:nowrap"><button class="btn btn-primary" data-buy-edit="${esc(b.docNo)}">Düzelt</button><button class="btn btn-danger" data-buy-cancel="${esc(b.docNo)}">İptal</button></div></td></tr>`;
       tb.innerHTML=rows.map(r=>r.b?buyRow(r.b):(s=>`<tr data-sale-row="${s.id}" style="cursor:pointer" title="Ayrıntı için tıklayın"><td><strong>${esc(s.docNo||s.id)}</strong></td><td>${trDate(s.date)}</td><td>${esc(state.customers.find(c=>c.id===s.customerId)?.name||'Peşin')}</td><td>${esc(s.salesperson||'')}</td><td>${salePaymentPartsV7(s).map(badge).join(' ')||'—'}</td><td class="num"><strong>${money(s.total||0)}</strong></td><td><div style="display:flex;gap:6px;flex-wrap:nowrap"><button class="btn btn-outline" data-sale-view="${s.id}">Gör</button><button class="btn btn-primary" data-sale-edit="${s.id}">Düzelt</button><button class="btn btn-danger" data-sale-cancel="${s.id}">İptal</button></div></td></tr>`)(r.s)).join('')||'<tr><td colspan="7">Satış bulunamadı.</td></tr>';
-      tb.querySelectorAll('[data-sale-view]').forEach(b=>b.onclick=()=>viewSaleRecord(b.dataset.saleView));tb.querySelectorAll('[data-sale-row]').forEach(tr=>tr.addEventListener('click',e=>{if(e.target.closest('button,a,input,select'))return;openSaleHistPopV7(tr.dataset.saleRow);}));tb.querySelectorAll('[data-sale-edit]').forEach(b=>b.onclick=()=>{reopenSaleForEdit(b.dataset.saleEdit);hookReturnToSaleHistV8(false);});tb.querySelectorAll('[data-sale-cancel]').forEach(b=>b.onclick=()=>{cancelSaleFromHistory(b.dataset.saleCancel);hookReturnToSaleHistV8(true);});tb.querySelectorAll('[data-buy-cancel]').forEach(b=>b.onclick=()=>{cancelSaleScreenPurchaseV7(b.dataset.buyCancel);hookReturnToSaleHistV8(true);});tb.querySelectorAll('[data-buy-edit]').forEach(b=>b.onclick=()=>{editSaleScreenPurchaseV7(b.dataset.buyEdit);hookReturnToSaleHistV8(false);});
+      tb.querySelectorAll('[data-sale-view]').forEach(b=>b.onclick=()=>viewSaleRecord(b.dataset.saleView));tb.querySelectorAll('[data-sale-row]').forEach(tr=>tr.addEventListener('click',e=>{if(e.target.closest('button,a,input,select'))return;openSaleHistPopV7(tr.dataset.saleRow);}));tb.querySelectorAll('[data-sale-edit]').forEach(b=>b.onclick=()=>{reopenSaleForEdit(b.dataset.saleEdit);hookReturnToSaleHistV8(false);});tb.querySelectorAll('[data-sale-cancel]').forEach(b=>b.onclick=()=>{cancelSaleFromHistory(b.dataset.saleCancel);hookReturnToSaleHistV8(true);});tb.querySelectorAll('[data-buy-cancel]').forEach(b=>b.onclick=()=>{cancelSaleScreenPurchaseV7(b.dataset.buyCancel);hookReturnToSaleHistV8(true);});tb.querySelectorAll('[data-buy-row]').forEach(tr=>tr.addEventListener('click',e=>{if(e.target.closest('button,a,input,select'))return;const b=fBuys.find(x=>x.docNo===tr.dataset.buyRow);if(b)openBuyHistPopV8(b);}));tb.querySelectorAll('[data-buy-edit]').forEach(b=>b.onclick=()=>{editSaleScreenPurchaseV7(b.dataset.buyEdit);hookReturnToSaleHistV8(false);});
     };
     $('saleHistExcel')?.addEventListener('click',exportExcel);
     $('saleHistCancelled')?.addEventListener('click',openCancelledSalesV7);

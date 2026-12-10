@@ -2150,6 +2150,29 @@ test('boşta fiyat ekranı: varsayılan olarak fare oynatınca kaldığınız ek
   await p.context().close();
 });
 
+test('satış geçmişi: arama İ/I farkını gözetmez (zıy → ZİYNET); alış satırına tıklanınca ayrıntı ve Fiş / Düzelt / İptal açılır', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.context().close();
+  const st = fb.db.state, now = new Date().toISOString();
+  st.sales = [{ id: 'S-Z1', docNo: 'SAT-Z1', status: 'Tamamlandı', period: st.activePeriod, date: now, total: 41000, saleCurrency: 'TL', customerId: '', lines: [{ code: 'ZL', name: 'ZİYNET LİRA', karat: '916', unit: 'ADET', qty: 1, displayAmount: 1, total: 41000 }], payments: [] }, ...(st.sales || [])];
+  st.tradeMoves = [{ id: 'TRD-Z1', docNo: 'AZA-T1', period: st.activePeriod, date: now, tradeType: 'Ziynet Alış', side: 'Alış', item: 'ZIYNET LIRA', quantity: 1, unit: 'ADET', totalTL: 40800, totalHas: 6.42, customer: 'PEŞİN MÜŞTERİ', sourceType: 'saleScreenPurchase', user: 'Test' }, ...(st.tradeMoves || [])];
+  fb.db.state = st;
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="sales"],[data-go="sales"]').click(); });
+  await p.click('#saleHistory'); await p.waitForSelector('#saleHistSearch');
+  await p.fill('#saleHistSearch', 'zıy');
+  await p.waitForSelector('[data-sale-row="S-Z1"]'); await p.waitForSelector('[data-buy-row="AZA-T1"]');
+  await p.evaluate(() => document.querySelector('[data-buy-row="AZA-T1"] td:nth-child(1)').click());
+  await p.waitForSelector('#bhpPrint');
+  assert.match(await p.innerText('#saleHistPop'), /AZA-T1[\s\S]*ZIYNET LIRA[\s\S]*40\.800,00/);
+  assert.ok(await p.isVisible('#bhpEdit') && await p.isVisible('#bhpCancel'));
+  await p.click('#buyHistPopX');
+  assert.equal(await p.$('#saleHistPop'), null);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('Pusula ile kasa karşılaştırma: Pusula işlem raporu yüklenir; eksik, fazla ve tutarı farklı kasa hareketleri listelenir; veri değişmez', async () => {
   const XLSX = require('xlsx'); const os = require('node:os'); const path = require('node:path'); const fs = require('node:fs');
   const fb = createFakeFirebase();
