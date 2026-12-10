@@ -2107,6 +2107,49 @@ test('satış raporu ayar: sabit milyemli (4975) ve milyem/gram (917,14) satırl
   await p.context().close();
 });
 
+test('satış geçmişi: fişten Düzelt / İptal / Maliyet penceresinden vazgeçince Satış Geçmişi aynı arama ile yeniden açılır', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.context().close();
+  const st = fb.db.state, now = new Date().toISOString();
+  st.sales = [{ id: 'S-H1', docNo: 'SAT-H1', status: 'Tamamlandı', period: st.activePeriod, date: now, total: 5000, saleCurrency: 'TL', customerId: '', lines: [{ code: 'ZT', name: 'ZIYNET TEST', karat: '916', unit: 'ADET', qty: 1, displayAmount: 1, total: 5000 }], payments: [] }, ...(st.sales || [])];
+  fb.db.state = st;
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="sales"],[data-go="sales"]').click(); });
+  await p.click('#saleHistory');
+  await p.waitForSelector('#saleHistSearch');
+  await p.fill('#saleHistSearch', 'ZIYNET TEST');
+  await p.waitForSelector('[data-sale-row="S-H1"]');
+  for (const [btn, label] of [['shpEdit', 'Düzelt'], ['shpCancel', 'İptal'], ['shpCost', 'Maliyet']]) {
+    await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-sale-row="S-H1"] td:nth-child(2)').click(); });
+    await p.waitForSelector('#' + btn);
+    await p.click('#' + btn);
+    await p.waitForTimeout(200);
+    if (await p.$('#modalCancel')) await p.click('#modalCancel');
+    await p.waitForSelector('#saleHistSearch', { timeout: 3000 });
+    assert.equal(await p.inputValue('#saleHistSearch'), 'ZIYNET TEST', `${label} sonrası arama korunmalı`);
+    await p.waitForSelector('[data-sale-row="S-H1"]');
+  }
+  // Ana düğmeden yeniden açılınca filtre temiz gelir
+  await p.click('#modalX'); await p.click('#saleHistory'); await p.waitForSelector('#saleHistSearch');
+  assert.equal(await p.inputValue('#saleHistSearch'), '');
+  assert.ok((fb.db.state.sales || []).some((x) => x.id === 'S-H1'), 'satış değişmemeli');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('boşta fiyat ekranı: varsayılan olarak fare oynatınca kaldığınız ekrana dönülür (Ana Menü\'ye atmaz)', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb, { initScript: () => { try { localStorage.setItem('asil_idle_board_v8', '2'); } catch (e) {} } });
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="stocks"]').click(); });
+  await p.waitForSelector('#idleBoardV8', { timeout: 8000 });
+  await p.mouse.move(50, 50); await p.mouse.move(300, 300);
+  await p.waitForSelector('#idleBoardV8', { state: 'detached', timeout: 3000 });
+  assert.equal(await p.evaluate(() => document.body.dataset.screen), 'stocks', 'Stok ekranında kalınmalı');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('Pusula ile kasa karşılaştırma: Pusula işlem raporu yüklenir; eksik, fazla ve tutarı farklı kasa hareketleri listelenir; veri değişmez', async () => {
   const XLSX = require('xlsx'); const os = require('node:os'); const path = require('node:path'); const fs = require('node:fs');
   const fb = createFakeFirebase();
@@ -2601,7 +2644,8 @@ test('satış düzeltmesi yarım kalırsa uyarı + eski hâliyle geri yükleme; 
   // İptal et, Silinenler'den geri yükle
   await p.click('text=Satış Geçmişi'); await p.waitForSelector('[data-sale-cancel]');
   await p.evaluate(() => document.querySelector('#saleHistBody [data-sale-cancel]').click()); await p.click('#modalConfirm'); await p.waitForTimeout(500);
-  await p.click('text=Satış Geçmişi'); await p.waitForSelector('#saleHistCancelled');
+  // İptalden sonra Satış Geçmişi kendiliğinden yeniden açılır
+  await p.waitForSelector('#saleHistCancelled');
   await p.click('#saleHistCancelled'); await p.waitForSelector('[data-cs-restore]');
   await p.click('[data-cs-restore]'); await p.click('#modalConfirm'); await p.waitForTimeout(9000);
   sales = (fb.db.state.sales || []).filter((x) => Number(x.total) === 4321);
@@ -3598,7 +3642,7 @@ test('menü sırası: sağ tıkla üst menü ve Ana Menü kutucukları taşını
 
 test('boşta fiyat ekranı: süre dolunca fiyat panosu tüm ekranı kaplar; fare oynatınca Ana Menü açılır; açık pencere varken açılmaz', async () => {
   const fb = createFakeFirebase();
-  const p = await newDevice(browser, appUrl, fb, { initScript: () => { try { localStorage.setItem('asil_idle_board_v8', '2'); } catch (e) {} } });
+  const p = await newDevice(browser, appUrl, fb, { initScript: () => { try { localStorage.setItem('asil_idle_board_v8', '2'); localStorage.setItem('asil_idle_wake_home_v8', '1'); } catch (e) {} } });
   await p.evaluate(() => document.querySelector('.critical-alert-backdrop')?.remove());
   await p.evaluate(() => document.querySelector('[data-route="stocks"]').click());
   await p.waitForSelector('#idleBoardV8', { timeout: 8000 });
