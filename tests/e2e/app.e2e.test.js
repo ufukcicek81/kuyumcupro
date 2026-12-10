@@ -2087,6 +2087,26 @@ test('veri kontrol: kasa — çift yazılan, belgesi iptal edilip duran, satış
   await p.context().close();
 });
 
+test('satış raporu ayar: sabit milyemli (4975) ve milyem/gram (917,14) satırlar asıl ayara toplanır; ayarsız özel ürün ayrı', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.context().close();
+  const st = fb.db.state, now = new Date().toISOString();
+  const L = (code, karat, total) => ({ code, name: code, karat, unit: 'ADET', weight: 1, qty: 1, displayAmount: 1, total });
+  st.sales = [{ id: 'S-K1', docNo: 'SAT-K1', status: 'Tamamlandı', period: st.activePeriod, date: now, total: 100, saleCurrency: 'TL', customerId: '', lines: [L('K5', '4975', 31000), L('K995', '995', 6000), L('ZL', '917.1428571428571', 10000), L('Z22', '916', 5000), L('TSB1', '', 900)], payments: [] }, ...(st.sales || [])];
+  fb.db.state = st;
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="reports"],[data-go="reports"]').click(); });
+  await p.click('[data-pusula-report="sales_karat"]');
+  await p.waitForTimeout(600);
+  const txt = await p.evaluate(() => document.getElementById('prResult').innerText);
+  assert.doesNotMatch(txt, /4975|917[.,]14/, txt.slice(0, 800));
+  assert.match(txt, /\n995\t2\t/); assert.match(txt, /\n916\t2\t/);
+  assert.match(txt, /Özel ürün \/ ayarsız/); assert.doesNotMatch(txt, /Belirsiz/);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('Pusula ile kasa karşılaştırma: Pusula işlem raporu yüklenir; eksik, fazla ve tutarı farklı kasa hareketleri listelenir; veri değişmez', async () => {
   const XLSX = require('xlsx'); const os = require('node:os'); const path = require('node:path'); const fs = require('node:fs');
   const fb = createFakeFirebase();

@@ -6063,6 +6063,16 @@ function stockSummaryView(){
   /* Satış raporları HAS ya da TL olarak gösterilir (TL: satış = fiş tutarı, maliyet = maliyet HAS × satış günü HAS alış kuru). */
   let salesReportUnitV7=(()=>{try{return localStorage.getItem('asil_sales_report_unit_v7')==='TL'?'TL':'HAS';}catch(_){return 'HAS';}})();
   const srvF=k=>k+(salesReportUnitV7==='TL'?'Tl':'Has'),srvFmt=v=>salesReportUnitV7==='TL'?money(v):qty(v),srvU=()=>salesReportUnitV7;
+  /* Ayar raporu: adetli ürünlerde satırda sabit milyem (4975, 1605) ya da milyem/gram (917,14) kalabiliyor; bunlar asıl ayara toplanır. */
+  function salesKaratLabelV8(r){
+    const STD=[333,375,417,500,585,750,800,875,900,916,925,995,999],k=Number(String(r.karat||'').replace(',','.'));
+    if(!(k>0))return 'Özel ürün / ayarsız';
+    let a=k;
+    if(k>1000){const code=String(r.code||'').toUpperCase(),card=(state.stockCardsMaster||[]).find(c=>[c.pusulaCode,c.productCode,c.code].some(v=>String(v||'').toUpperCase()===code)),cp=Number(card?.purity||0);
+      a=cp>0&&cp<=1000?cp:(Math.abs(k/995-Math.round(k/995))<0.01?995:916);}
+    const near=STD.reduce((b,x)=>Math.abs(x-a)<Math.abs(b-a)?x:b,STD[0]);
+    return String(Math.abs(near-a)<=3?near:Math.round(a));
+  }
   function v660GroupSales(rows,keyFn,label){
     const m=new Map(),U=srvU();
     rows.forEach(r=>{const k=keyFn(r)||'Belirsiz',x=m.get(k)||{name:k,count:0,qty:0,cost:0,sale:0,profit:0};x.count++;x.qty+=Number(r.amount||0);x.cost+=Number(r[srvF('cost')]||0);x.sale+=Number(r[srvF('sale')]||0);x.profit+=Number(r[srvF('profit')]||0);m.set(k,x);});
@@ -6242,7 +6252,7 @@ function stockSummaryView(){
       return {title:'Satış Raporu Detay',html:v660SimpleTable(head,rows.map(r=>[trDate(r.date),esc(r.docNo),`<strong>${esc(r.name)}</strong>`,esc(r.karat),qty(r.amount),srvFmt(r[srvF('cost')]),srvFmt(r[srvF('sale')]),`<strong class="${r[srvF('profit')]>=0?'positive':'negative'}">${srvFmt(r[srvF('profit')])}</strong>`])),csv:[head,...rows.map(r=>[trDate(r.date),r.docNo,r.name,r.karat,r.amount,r[srvF('cost')],r[srvF('sale')],r[srvF('profit')]])]};
     }
     if(type==='sales_summary'||type==='product_analysis')return v660GroupSales(rows,r=>`${r.code} · ${r.name}`,type==='product_analysis'?'Ürün Satış Analizi':'Satış Raporu Özet');
-    if(type==='sales_karat')return v660GroupSales(rows,r=>r.karat,'Satış Raporu — Ayar');
+    if(type==='sales_karat')return v660GroupSales(rows,r=>salesKaratLabelV8(r),'Satış Raporu — Ayar');
     if(type==='sales_day')return v660GroupSales(rows,r=>String(r.date||'').slice(0,10),'Satış Gün Raporu');
     if(type==='sales_producer'){
       const rr=rows.map(r=>{const s=(state.sales||[]).find(x=>x.id===r.saleId),l=s?.lines?.[(r.lineNo||1)-1],st=(state.stocks||[]).find(x=>x.id===l?.stockId),op=(state.openStocks||[]).find(x=>x.id===l?.openStockId);return {...r,producer:st?.producer||st?.supplier||op?.supplier||'Belirsiz'};});
