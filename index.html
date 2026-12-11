@@ -4450,11 +4450,20 @@ function stockSummaryView(){
   function bankDescCheckV7(desc,cfg){
     cfg=cfg||bankWatchCfgV7();const n=' '+bankNormV7(desc)+' ',list=s=>String(s||'').split(/[,\n;]/).map(x=>bankNormV7(x)).filter(Boolean);
     const has=w=>w.includes(' ')?n.includes(' '+w+' ')||n.includes(' '+w):new RegExp(' '+w).test(n);
-    const risk=list(cfg.risk).filter(has),ok=list(cfg.ok).filter(has),tc=(String(desc||'').match(/(?<!\d)\d{11}(?!\d)/g)||[]).find(bankTcValidV7)||'';
+    /* Bazı müşteriler açıklamayı boşluksuz yazıyor ("halilibrahimyildirimaltinodemesieldenteslimaldim…"):
+       kabul edilen sözler boşluksuz metinde de aranır; isim, bu sözler ve rakamlar çıkınca kalan harflerden anlaşılır. */
+    const flat=n.replace(/ /g,''),okFlat=w=>flat.includes(w.replace(/ /g,''));
+    const risk=list(cfg.risk).filter(has),ok=list(cfg.ok).filter(w=>has(w)||okFlat(w)),tc=(String(desc||'').match(/(?<!\d)\d{11}(?!\d)/g)||[]).find(bankTcValidV7)||'';
     if(risk.length)return {level:'risk',tc,msg:`Riskli açıklama: "${risk.join(', ')}". Müşteriyle görüşüp para iadesi düşünün.`};
-    const miss=[];if(!ok.length)miss.push('altın ödemesi / elden teslim aldım gibi açıklama yok');if(cfg.needName!==false&&!bankSenderGuessV7(desc))miss.push('isim soyisim yok');if(cfg.needTc&&!tc){const bad=(String(desc||'').match(/(?<!\d)\d{11}(?!\d)/g)||[])[0];miss.push(bad?`yazılan TC (${bad}) geçerli bir TC kimlik numarası değil, rakam hatası olabilir; müşteriden doğrusunu isteyin`:'TC kimlik numarası yok');}
+    const miss=[];if(!ok.length)miss.push('altın ödemesi / elden teslim aldım gibi açıklama yok');if(cfg.needName!==false&&!bankSenderGuessV7(desc)&&!bankFlatNameV7(desc,cfg))miss.push('isim soyisim yok');if(cfg.needTc&&!tc){const bad=(String(desc||'').match(/(?<!\d)\d{11}(?!\d)/g)||[])[0];miss.push(bad?`yazılan TC (${bad}) geçerli bir TC kimlik numarası değil, rakam hatası olabilir; müşteriden doğrusunu isteyin`:'TC kimlik numarası yok');}
     if(miss.length)return {level:'eksik',tc,msg:'Açıklama eksik: '+miss.join(', ')+'.'};
     return {level:'uygun',tc,msg:'Açıklama uygun'+(tc?' (TC '+tc+')':'')+'.'};
+  }
+  /* Boşluksuz açıklamada isim: tek parça (boşluksuz) bir sözcükte kabul/riskli sözler ve rakamlar çıkarılınca en az 6 harf kalırsa isim var sayılır. */
+  function bankFlatNameV7(desc,cfg){
+    cfg=cfg||bankWatchCfgV7();const words=bankNormV7(desc).split(' ').filter(w=>w.length>=12);
+    const drop=String(cfg.ok+','+cfg.risk+',FAST,EFT,HAVALE,ODEMESI,ODEME,TESLIM,ALDIM').split(/[,\n;]/).map(x=>bankNormV7(x).replace(/ /g,'')).filter(Boolean).sort((a,b)=>b.length-a.length);
+    return words.some(w=>{let r=w.replace(/[0-9]+/g,'');drop.forEach(d=>{r=r.split(d).join('');});return r.length>=6;});
   }
   function bankDescBadgeV7(chk){const c={risk:'#c0262d',eksik:'#c26a00',uygun:'#16803c'}[chk.level],t={risk:'⛔ RİSKLİ',eksik:'⚠ EKSİK',uygun:'✓ UYGUN'}[chk.level];return `<span title="${esc(chk.msg)}" style="display:inline-block;padding:2px 6px;border-radius:6px;color:#fff;background:${c};font-size:11px;font-weight:700;white-space:nowrap">${t}</span>`;}
   function bankRecKeyV7(r){return Object.keys(r).sort().map(k=>k+'='+r[k]).join('|');}
