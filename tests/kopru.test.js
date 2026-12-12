@@ -152,6 +152,44 @@ test('WhatsApp köprüsü: QR → bağlı → mesaj gönderir; WhatsApp olmayan 
   wa._reset();
 });
 
+test('WhatsApp köprüsü: bağlantı kısa süre koparsa mesaj reddedilmez, yeniden bağlanınca gönderilir; bağlanamazsa "yeniden bağlanıyor" der', async () => {
+  const fs = require('fs'), path = require('path');
+  const dir = path.join(__dirname, '..', 'kopru', 'wa-oturum'), creds = path.join(dir, 'creds.json');
+  const hadCreds = fs.existsSync(creds);
+  fs.mkdirSync(dir, { recursive: true }); if (!hadCreds) fs.writeFileSync(creds, '{}');
+  const wa = k.wa; wa._reset();
+  const { EventEmitter } = require('events');
+  const sent = [], socks = [];
+  wa._setLib({
+    pino: () => ({}), QR: { toDataURL: async () => 'data:image/png;base64,AA' },
+    baileys: {
+      DisconnectReason: { loggedOut: 401 },
+      useMultiFileAuthState: async () => ({ state: {}, saveCreds: () => {} }),
+      default: () => { const ev = new EventEmitter(); const sk = { ev, end: () => {}, user: { id: '905551112233@s.whatsapp.net' }, onWhatsApp: async (j) => [{ exists: true, jid: j }], sendMessage: async (j, m) => { sent.push(m.text); return { key: { id: 'M' } }; } }; socks.push(sk); return sk; }
+    }
+  });
+  try {
+    wa.configure({ waMinIntervalMs: 1000, waSendWaitMs: 5000 });
+    await wa.start();
+    socks[0].ev.emit('connection.update', { connection: 'open' });
+    socks[0].ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { message: 'Connection Closed', output: { statusCode: 428 } } } });
+    assert.equal(wa.info().status, 'bağlanıyor');
+    const p = wa.send('05321112233', 'Tamiriniz hazır');
+    await new Promise((r) => setTimeout(r, 700));
+    assert.ok(socks.length >= 2, 'yeniden bağlanma hemen başlamalı');
+    socks.at(-1).ev.emit('connection.update', { connection: 'open' });
+    const r = await p;
+    assert.equal(r.ok, true); assert.deepEqual(sent, ['Tamiriniz hazır']);
+    // bağlanamazsa: anlaşılır hata
+    wa.configure({ waSendWaitMs: 1200 });
+    socks.at(-1).ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { message: 'Connection Closed', output: { statusCode: 428 } } } });
+    await assert.rejects(wa.send('05321112233', 'x'), /yeniden bağlanıyor/);
+  } finally {
+    wa._reset(); wa.configure({ waSendWaitMs: 45000 });
+    if (!hadCreds) { fs.rmSync(creds, { force: true }); try { fs.rmdirSync(dir); } catch (_) {} }
+  }
+});
+
 test('WhatsApp köprüsü: güncel WhatsApp Web sürümüyle bağlanır; kopmada bekleyerek dener, 405 tekrarlanırsa oturum sıfırlanır, başka yerde açılınca hemen denemez', async () => {
   const wa = k.wa; wa._reset();
   const { EventEmitter } = require('events');
