@@ -2879,6 +2879,58 @@ test('Altın ürün barkodlama: barkod numarası elle değiştirilir; yalnız ra
   await p.context().close();
 });
 
+test('Barkodlu stok: son barkodlanan en üstte; satırda Etiket Bas; "etiketi yazdır" seçimi hatırlanır; Ürün Barkodlama\'da Son Barkodlananlar', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state;
+  const o = st.openStocks.find((x) => x.period === st.activePeriod);
+  st.openStocks.push({ ...o, id: 'OPEN-BC2-T', name: 'TEST 14 AYAR', amount: 10, hasWeight: 5.85, purity: 585, displayAyar: 585, unit: 'GR', workmanshipTotalHas: 0 });
+  st.printerSettings = { ...(st.printerSettings || {}), mode: 'browser', autoPrintAfterBarcode: false };
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { window.__printed = ''; window.open = () => ({ document: { open() {}, write(h) { window.__printed += h; }, close() {} }, focus() {}, print() {}, close() {} }); });
+  const make = async (no, printAfter) => {
+    await p.evaluate(() => document.querySelector('[data-route="barcode"],[data-go="barcode"]').click());
+    await p.click('[data-bc-view="gold"]');
+    await p.click('[data-barcode-open="OPEN-BC2-T"]'); await p.waitForSelector('#boBarcode');
+    const pre = await p.$$eval('#boProductKind option', (a) => a.map((x) => x.value).filter(Boolean));
+    await p.selectOption('#boProductKind', pre[0]);
+    await p.$eval('#boPrintAfter', (e, v) => { e.checked = v; }, printAfter);
+    await p.fill('#boAmount', '1'); await p.fill('#boBarcode', no);
+    await p.click('#modalConfirm'); await p.waitForTimeout(600);
+    return pre[0] + String(no).padStart(7, '0');
+  };
+  const c1 = await make('9001', false);
+  assert.equal(await p.evaluate(() => window.__printed), '', 'işaretsizken etiket basılmaz');
+  const c2 = await make('8001', true);
+  for (let i = 0; i < 20 && !(await p.evaluate(() => window.__printed)); i++) await p.waitForTimeout(250);
+  assert.ok((await p.evaluate(() => window.__printed)).includes('8001'), 'işaretliyken etiket basılır');
+  // seçim hatırlanır
+  await p.evaluate(() => document.querySelector('[data-route="barcode"],[data-go="barcode"]').click());
+  await p.click('[data-bc-view="gold"]');
+  await p.click('[data-barcode-open="OPEN-BC2-T"]'); await p.waitForSelector('#boPrintAfter');
+  assert.equal(await p.$eval('#boPrintAfter', (e) => e.checked), true, 'son seçim hatırlanmalı');
+  await p.click('#modalCancel'); await p.waitForTimeout(300);
+  // Son Barkodlananlar: en son (c2) en üstte
+  const recent = await p.$$eval('#bcRecentTable tbody tr', (rs) => rs.map((r) => r.innerText));
+  assert.match(recent[0], new RegExp(c2)); assert.match(recent[1], new RegExp(c1));
+  assert.match(recent[0], /Basıldı/); assert.match(recent[1], /Basılmadı/);
+  await p.evaluate(() => { window.__printed = ''; });
+  await p.click('#bcRecentTable tbody tr:nth-child(2) [data-bc-print]');
+  for (let i = 0; i < 20 && !(await p.evaluate(() => window.__printed)); i++) await p.waitForTimeout(250);
+  assert.ok((await p.evaluate(() => window.__printed)).includes('9001'), 'Son Barkodlananlar\'dan etiket basılır');
+  // Stok listesi: varsayılan sıralama en son eklenen üstte, satırda Etiket Bas
+  await p.evaluate(() => document.querySelector('[data-route="stocks"],[data-go="stocks"]').click());
+  await p.waitForTimeout(500);
+  if (!(await p.$('#stockTable'))) { await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => /Barkodlu Stok|Stok Listesi|Liste/.test(x.innerText)); b && b.click(); }); await p.waitForSelector('#stockTable'); }
+  const first = await p.$eval('#stockTable tbody tr', (r) => r.innerText);
+  assert.match(first, new RegExp(c2), 'son barkodlanan listenin en üstünde olmalı');
+  assert.ok(await p.$('#stockTable tbody tr [data-bc-print]'), 'satırda Etiket Bas olmalı');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('ALTIN STOKLARI: stoğu olmayan açık stok ve hurda kartları listede görünmez', async () => {
   const fb = createFakeFirebase();
   let p = await newDevice(browser, appUrl, fb);
