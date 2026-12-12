@@ -2841,6 +2841,44 @@ test('satış raporu: kart komisyonu düşülür, hurda kârı eklenir ve NET K�
   await p.context().close();
 });
 
+test('Altın ürün barkodlama: barkod numarası elle değiştirilir; yalnız rakam yazılınca ürün cinsi kodu eklenir, kullanılan numara reddedilir', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state;
+  const o = st.openStocks.find((x) => x.period === st.activePeriod);
+  st.openStocks.push({ ...o, id: 'OPEN-BC-T', name: 'TEST 14 AYAR', amount: 10, hasWeight: 5.85, purity: 585, displayAyar: 585, unit: 'GR', workmanshipTotalHas: 0 });
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  const open = async () => {
+    await p.evaluate(() => document.querySelector('[data-route="barcode"],[data-go="barcode"]').click());
+    await p.click('[data-bc-view="gold"]');
+    await p.click('[data-barcode-open="OPEN-BC-T"]'); await p.waitForSelector('#boBarcode');
+    const pre = await p.$$eval('#boProductKind option', (a) => a.map((x) => x.value).filter(Boolean));
+    await p.selectOption('#boProductKind', pre[0]);
+    await p.$eval('#boPrintAfter', (e) => { e.checked = false; });
+    await p.fill('#boAmount', '1');
+    return pre[0];
+  };
+  const prefix = await open();
+  assert.equal(await p.$eval('#boBarcode', (e) => e.readOnly), false, 'barkod alanı değiştirilebilir olmalı');
+  await p.fill('#boBarcode', '5290');
+  await p.click('#modalConfirm');
+  const code = prefix + '0005290';
+  for (let i = 0; i < 40 && !(fb.db.state.stocks || []).some((x) => x.code === code); i++) await p.waitForTimeout(250);
+  const rec = fb.db.state.stocks.find((x) => x.code === code);
+  assert.ok(rec, 'elle yazılan numarayla kayıt açılmalı: ' + code);
+  assert.equal(rec.barcode, code); assert.equal(rec.pusulaCode, '5290');
+  // Aynı numara ikinci kez kullanılamaz
+  await open();
+  await p.fill('#boBarcode', code);
+  await p.click('#modalConfirm'); await p.waitForTimeout(500);
+  assert.ok(await p.$('#boBarcode'), 'kullanılan numarada pencere kapanmamalı');
+  assert.equal(fb.db.state.stocks.filter((x) => x.code === code).length, 1);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('ALTIN STOKLARI: stoğu olmayan açık stok ve hurda kartları listede görünmez', async () => {
   const fb = createFakeFirebase();
   let p = await newDevice(browser, appUrl, fb);
@@ -3897,6 +3935,30 @@ test('WhatsApp: cari kartından bakiye mesajı ve satış fişinden alışveriş
   await p.fill('#waCPhone', '05332221100'); await p.click('#modalConfirm');
   links = await p.evaluate(() => window.__waLinks);
   assert.equal(links.length, 2);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('tamir: kayıtlı tamirde telefon düzeltilip GÜNCELLE denince kaydedilir', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => document.querySelector('[data-route="repairs"],[data-go="repairs"]').click());
+  await p.click('#newRepair'); await p.waitForSelector('#repCustomer');
+  await p.fill('#repCustomer', 'DENEME MÜŞTERİ'); await p.fill('#repPhone', '0555 000 00 01'); await p.fill('#repItem', 'KOLYE'); await p.fill('#repRequest', 'Kilit değişecek');
+  await p.$eval('#repAutoPrint', (e) => { e.checked = false; }).catch(() => {});
+  await p.click('#modalConfirm'); await p.waitForTimeout(400);
+  if (await p.$('#modalCancel')) { await p.click('#modalCancel'); await p.waitForTimeout(300); }
+  await p.click('[data-repair-edit]'); await p.waitForSelector('#repPhone');
+  assert.equal(await p.inputValue('#repPhone'), '0555 000 00 01');
+  await p.fill('#repPhone', '0555 000 00 99');
+  await p.click('#modalConfirm'); await p.waitForTimeout(400);
+  if (await p.$('#modalCancel')) { await p.click('#modalCancel'); await p.waitForTimeout(300); }
+  assert.match(await p.innerText('body'), /0555 000 00 99/, 'listede yeni telefon görünmeli');
+  for (let i = 0; i < 40 && (fb.db.state.repairs || [])[0]?.phone !== '0555 000 00 99'; i++) await p.waitForTimeout(250);
+  assert.equal(fb.db.state.repairs.length, 1, 'yeni kayıt açılmamalı');
+  assert.equal(fb.db.state.repairs[0].phone, '0555 000 00 99');
+  await p.click('[data-repair-edit]'); await p.waitForSelector('#repPhone');
+  assert.equal(await p.inputValue('#repPhone'), '0555 000 00 99', 'yeniden açınca düzeltilmiş telefon gelmeli');
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
