@@ -3901,6 +3901,30 @@ test('WhatsApp: cari kartından bakiye mesajı ve satış fişinden alışveriş
   await p.context().close();
 });
 
+test('tamir: kayıtlı tamirde telefon düzeltilip GÜNCELLE denince kaydedilir', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => document.querySelector('[data-route="repairs"],[data-go="repairs"]').click());
+  await p.click('#newRepair'); await p.waitForSelector('#repCustomer');
+  await p.fill('#repCustomer', 'DENEME MÜŞTERİ'); await p.fill('#repPhone', '0555 000 00 01'); await p.fill('#repItem', 'KOLYE'); await p.fill('#repRequest', 'Kilit değişecek');
+  await p.$eval('#repAutoPrint', (e) => { e.checked = false; }).catch(() => {});
+  await p.click('#modalConfirm'); await p.waitForTimeout(400);
+  if (await p.$('#modalCancel')) { await p.click('#modalCancel'); await p.waitForTimeout(300); }
+  await p.click('[data-repair-edit]'); await p.waitForSelector('#repPhone');
+  assert.equal(await p.inputValue('#repPhone'), '0555 000 00 01');
+  await p.fill('#repPhone', '0555 000 00 99');
+  await p.click('#modalConfirm'); await p.waitForTimeout(400);
+  if (await p.$('#modalCancel')) { await p.click('#modalCancel'); await p.waitForTimeout(300); }
+  assert.match(await p.innerText('body'), /0555 000 00 99/, 'listede yeni telefon görünmeli');
+  for (let i = 0; i < 40 && (fb.db.state.repairs || [])[0]?.phone !== '0555 000 00 99'; i++) await p.waitForTimeout(250);
+  assert.equal(fb.db.state.repairs.length, 1, 'yeni kayıt açılmamalı');
+  assert.equal(fb.db.state.repairs[0].phone, '0555 000 00 99');
+  await p.click('[data-repair-edit]'); await p.waitForSelector('#repPhone');
+  assert.equal(await p.inputValue('#repPhone'), '0555 000 00 99', 'yeniden açınca düzeltilmiş telefon gelmeli');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('WhatsApp otomatik (köprü): QR gösterilir, bağlanınca tamir mesajları köprüden gönderilir', async () => {
   const http = require('http');
   const kopru = require('../../kopru/asil-kopru.js');
