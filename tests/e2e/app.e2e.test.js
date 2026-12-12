@@ -2851,6 +2851,7 @@ test('Altın ürün barkodlama: barkod numarası elle değiştirilir; yalnız ra
   fb.db.state = st; await p.context().close();
   p = await newDevice(browser, appUrl, fb);
   const open = async () => {
+    if (await p.$('#boBarcode')) { await p.click('#modalCancel'); await p.waitForTimeout(200); }
     await p.evaluate(() => document.querySelector('[data-route="barcode"],[data-go="barcode"]').click());
     await p.click('[data-bc-view="gold"]');
     await p.click('[data-barcode-open="OPEN-BC-T"]'); await p.waitForSelector('#boBarcode');
@@ -2891,6 +2892,7 @@ test('Barkodlu stok: son barkodlanan en üstte; satırda Etiket Bas; "etiketi ya
   p = await newDevice(browser, appUrl, fb);
   await p.evaluate(() => { window.__printed = ''; window.open = () => ({ document: { open() {}, write(h) { window.__printed += h; }, close() {} }, focus() {}, print() {}, close() {} }); });
   const make = async (no, printAfter) => {
+    if (await p.$('#boBarcode')) { await p.click('#modalCancel'); await p.waitForTimeout(200); }
     await p.evaluate(() => document.querySelector('[data-route="barcode"],[data-go="barcode"]').click());
     await p.click('[data-bc-view="gold"]');
     await p.click('[data-barcode-open="OPEN-BC2-T"]'); await p.waitForSelector('#boBarcode');
@@ -2907,6 +2909,7 @@ test('Barkodlu stok: son barkodlanan en üstte; satırda Etiket Bas; "etiketi ya
   for (let i = 0; i < 20 && !(await p.evaluate(() => window.__printed)); i++) await p.waitForTimeout(250);
   assert.ok((await p.evaluate(() => window.__printed)).includes('8001'), 'işaretliyken etiket basılır');
   // seçim hatırlanır
+  if (await p.$('#boBarcode')) { await p.click('#modalCancel'); await p.waitForTimeout(200); }
   await p.evaluate(() => document.querySelector('[data-route="barcode"],[data-go="barcode"]').click());
   await p.click('[data-bc-view="gold"]');
   await p.click('[data-barcode-open="OPEN-BC2-T"]'); await p.waitForSelector('#boPrintAfter');
@@ -2927,6 +2930,42 @@ test('Barkodlu stok: son barkodlanan en üstte; satırda Etiket Bas; "etiketi ya
   const first = await p.$eval('#stockTable tbody tr', (r) => r.innerText);
   assert.match(first, new RegExp(c2), 'son barkodlanan listenin en üstünde olmalı');
   assert.ok(await p.$('#stockTable tbody tr [data-bc-print]'), 'satırda Etiket Bas olmalı');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('Altın ürün seri barkod: kaydedince pencere ürün cinsi ve işçilik korunarak yeniden açılır; gram + Enter ile sıradaki kaydedilir; Vazgeç bitirir', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state;
+  const o = st.openStocks.find((x) => x.period === st.activePeriod);
+  st.openStocks.push({ ...o, id: 'OPEN-SER-T', name: 'TEST 14 AYAR', amount: 10, hasWeight: 5.85, purity: 585, displayAyar: 585, unit: 'GR', workmanshipTotalHas: 0 });
+  st.printerSettings = { ...(st.printerSettings || {}), mode: 'browser', autoPrintAfterBarcode: false };
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => document.querySelector('[data-route="barcode"],[data-go="barcode"]').click());
+  await p.click('[data-bc-view="gold"]');
+  await p.click('[data-barcode-open="OPEN-SER-T"]'); await p.waitForSelector('#boBarcode');
+  const pre = await p.$$eval('#boProductKind option', (a) => a.map((x) => x.value).filter(Boolean));
+  await p.selectOption('#boProductKind', pre[0]);
+  await p.fill('#boAmount', '1.5'); await p.fill('#boCostWork', '0.1'); await p.dispatchEvent('#boCostWork', 'input');
+  await p.click('#modalConfirm');
+  await p.waitForFunction(() => document.getElementById('boProductKind') && document.getElementById('boProductKind').value, null, { timeout: 5000 });
+  assert.equal(await p.inputValue('#boProductKind'), pre[0], 'ürün cinsi korunmalı');
+  assert.equal(await p.inputValue('#boCostWork'), '0.1', 'gelen işçilik korunmalı');
+  const next = await p.inputValue('#boBarcode');
+  await p.fill('#boAmount', '2.25'); await p.press('#boAmount', 'Enter');
+  for (let i = 0; i < 40 && !(fb.db.state.stocks || []).some((x) => x.code === next); i++) await p.waitForTimeout(250);
+  const r2 = fb.db.state.stocks.find((x) => x.code === next);
+  assert.ok(r2, 'Enter ile ikinci ürün kaydedilmeli');
+  assert.equal(r2.amount, 2.25);
+  await p.waitForSelector('#boBarcode');
+  await p.click('#modalCancel'); await p.waitForTimeout(400);
+  assert.equal(await p.$('#boBarcode'), null, 'Vazgeç seriyi bitirmeli');
+  assert.ok(await p.$('[data-bc-view="gold"]'), 'Ürün Barkodlama ekranında kalınmalı');
+  const left = fb.db.state.openStocks.find((x) => x.id === 'OPEN-SER-T');
+  assert.ok(Math.abs(left.amount - 6.25) < 1e-6, 'açık stoktan iki ürün düşmeli');
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });

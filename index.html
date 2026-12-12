@@ -8013,6 +8013,8 @@ function stockSummaryView(){
   function openStockStatus(id){
     const x=state.stocks.find(s=>s.id===id);if(!x)return; modal(`Durum / Konum — ${esc(x.code)}`,`<div class="form-grid"><div class="labelled span-2"><label>Yeni Durum</label><select id="ssStatus" class="select">${state.definitions.stockStatuses.map(v=>`<option ${v===x.status?'selected':''}>${esc(v)}</option>`).join('')}</select></div><div class="labelled span-2"><label>Yeni Konum</label><select id="ssLocation" class="select">${state.definitions.stockLocations.map(v=>`<option ${v===x.location?'selected':''}>${esc(v)}</option>`).join('')}</select></div><div class="labelled span-4"><label>Açıklama</label><input id="ssDesc" class="input" placeholder="Transfer, tamir, rezervasyon açıklaması"></div></div>`,()=>{const oldStatus=x.status,oldLoc=x.location,newStatus=document.getElementById('ssStatus').value,newLoc=document.getElementById('ssLocation').value,desc=document.getElementById('ssDesc').value;x.status=newStatus;x.location=newLoc;let t='DURUM DEĞİŞİKLİĞİ';if(newStatus==='Tamirde')t='TAMİR GİRİŞ';else if(newStatus==='Rezerve')t='REZERVE';else if(newLoc!==oldLoc)t='TRANSFER';addStockMove(x,t,`${oldStatus} / ${oldLoc}`,`${newStatus} / ${newLoc}`,desc);audit(`${x.code}: ${oldStatus} → ${newStatus}`,'Stok');closeModal();save();render();},'Güncelle');
   }
+  /* Seri barkod: kaydedince pencere aynı açık stok için seçimler korunarak yeniden açılır (Vazgeç ile biter). */
+  let goldBcStickyV8=null;
   function openBarcodeFromOpenStock(openId){
     if(state.settings?.disableBarcode)return toast('Sistem Parametreleri > Barkodlama Kapat = Evet. Barkodlama devre dışı.','err');
     const o=(state.openStocks||[]).find(x=>x.id===openId);if(!o)return toast('Açık stok bulunamadı','err');
@@ -8059,7 +8061,8 @@ function stockSummaryView(){
       const m=rawCode.match(/(\d+)$/),shortCode=m?String(Number(m[1])):rawCode;
       const rec={id:uid('S'),period:state.activePeriod,openSourceId:o.id,stockCardId:o.stockCardId||card?.id||'',sourceOpenStockName:o.name||'',pusulaCode:shortCode,productType:'Altın Mamul',group:kind.prefix,code:rawCode,name:kind.label,category:kind.label,subCategory:'',supplier:producer||o.supplier||'',supplierId:producerCari?.id||'',producer:producer||o.supplier||'',originalCode:g('boOriginalCode').value.trim(),model:g('boModel').value.trim(),banko:g('boBanko').value.trim(),showcase:g('boBanko').value.trim(),karat:String(purity),purity:String(purity),amount,grossWeight:amount,hasWeight:malHas,count:1,workmanshipMode:'Birim İşçilik',workmanshipEntryValue:costWorkUnit,workmanshipTotalHas:costWork,costHas,purchaseHas:costHas,saleWorkmanshipUnit:saleWorkUnit,saleWorkmanshipTotalHas:saleWork,saleHas,counterHas:costHas,saleProfitPercent:costHas>0?(saleHas/costHas-1)*100:0,labelPriceHas:Number(g('boLabelPrice').value||0),barcode:rawCode,status:'Stokta',location:'Mağaza',entryDate:now(),entryYear:state.activePeriod,notes:'Açık stoktan Pusula tipi barkodlandı'};
       o.amount=Math.max(0,Number(o.amount||0)-amount);o.hasWeight=Math.max(0,Number(o.hasWeight||0)-malHas);o.workmanshipTotalHas=Math.max(0,Number(o.workmanshipTotalHas||0)-costWork);o.averageWorkmanship=Number(o.amount||0)>0?Number(o.workmanshipTotalHas||0)/Number(o.amount||0):0;
-      state.stocks.push(rec);addStockMove(rec,'AÇIK → BARKODLU','Açık Stok','Barkodlu Stok',`${qty(amount)} GR · ${rec.code} · ${rec.name} · Gelen işçilik ${qty(costWorkUnit)} HAS/GR`);audit(`${rec.name}: ${rec.code} oluşturuldu · ${qty(amount)} GR · maliyet ${qty(costHas)} HAS`,'Barkod');closeModal();save();stockView='list';render();if(printAfter)setTimeout(()=>printLabels([rec.id]),180);
+      goldBcStickyV8={openId:o.id,kind:kind.prefix,producer,costWork:g('boCostWork').value,profitPct:g('boProfitPct').value,saleWork:g('boSaleWork').value,banko:g('boBanko').value,model:g('boModel').value};
+      state.stocks.push(rec);addStockMove(rec,'AÇIK → BARKODLU','Açık Stok','Barkodlu Stok',`${qty(amount)} GR · ${rec.code} · ${rec.name} · Gelen işçilik ${qty(costWorkUnit)} HAS/GR`);audit(`${rec.name}: ${rec.code} oluşturuldu · ${qty(amount)} GR · maliyet ${qty(costHas)} HAS`,'Barkod');closeModal();save();render();if(printAfter)setTimeout(()=>printLabels([rec.id]),180);toast(rec.code+' oluşturuldu'+(Number(o.amount||0)>0?' · sıradaki ürün için pencere açıldı (bitirmek için Vazgeç)':''));if(Number(o.amount||0)>0)setTimeout(()=>openBarcodeFromOpenStock(o.id),printAfter?260:60);else goldBcStickyV8=null;
     },'YENİ KAYIT / BARKOD OLUŞTUR');
 
     const modalEl=document.querySelector('#modalRoot .modal');if(modalEl)modalEl.style.width='min(1120px,96vw)';
@@ -8085,6 +8088,17 @@ function stockSummaryView(){
     ['boAmount','boCostWork'].forEach(id=>g(id)?.addEventListener('input',recalc));
     g('boLabelPrice')?.addEventListener('input',e=>e.target.dataset.touched='1');
     if(!defaultKind){g('boProductKind').value='';g('boBarcode').value='';}
+    const sticky=goldBcStickyV8&&goldBcStickyV8.openId===o.id?goldBcStickyV8:null;
+    if(sticky){
+      if(kinds.some(k=>k.prefix===sticky.kind)){g('boProductKind').value=sticky.kind;g('boBarcode').value=nextPusulaStockCodeV648(sticky.kind);}
+      g('boProducer').value=sticky.producer||g('boProducer').value;g('boCostWork').value=sticky.costWork;g('boBanko').value=sticky.banko||'';g('boModel').value=sticky.model||'';
+      g('boProfitPct').value=sticky.profitPct;g('boSaleWork').value=sticky.saleWork;
+      setTimeout(()=>{const a=g('boAmount');if(a){a.focus();a.select();}},50);
+      /* seri modda gramı yazıp Enter → kaydet */
+      g('boAmount')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();document.getElementById('modalConfirm')?.click();}},true);
+    }
+    document.getElementById('modalCancel')?.addEventListener('click',()=>{goldBcStickyV8=null;});
+    document.getElementById('modalX')?.addEventListener('click',()=>{goldBcStickyV8=null;});
     recalc();
   }
   function returnBarcodeToOpenStock(stockId){
