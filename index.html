@@ -12503,6 +12503,118 @@ function stockSummaryView(){
   if(!navItems.some(function(x){return x[0]==='repairs';})){var repairIx=Math.max(0,navItems.findIndex(function(x){return x[0]==='stocks';}));navItems.splice(repairIx,0,['repairs','⌁','Tamir / Servis']);}
   ensureRepairReceiptV644();
 
+  /* === SİPARİŞ FİŞİ (V8) ===
+     Müşteri siparişi (ör. bilezik): müşteri cari hesabına bağlanır (yoksa cari açılır), fiyat HAS veya TL yazılır.
+     Kapora cari hesaba "Cari Hesap İşlemleri" penceresiyle işlenir (kasa ve cari hesabını o pencere günceller). */
+  const ORDER_STATUSES_V8=['Sipariş Alındı','Atölyede','Hazır','Teslim Edildi','İptal'];
+  function ordersV8(){state.ordersV8=Array.isArray(state.ordersV8)?state.ordersV8:[];return state.ordersV8;}
+  function nextOrderNoV8(){const prefix='SPR-'+state.activePeriod+'-',nums=ordersV8().map(x=>String(x.docNo||'')).filter(x=>x.startsWith(prefix)).map(x=>Number(x.slice(prefix.length))||0);return prefix+String(Math.max(0,...nums)+1).padStart(6,'0');}
+  function orderAmountTextV8(v,unit){v=Number(v||0);if(!v)return '—';return unit==='TL'?money(v):qty(v)+' '+esc(unit||'HAS');}
+  function orderReceiptHtmlV8(x){
+    let body=receiptPairV644('Telefon',x.phone||'',false);
+    body+='<div class="dash"></div>'+receiptPairV644('Ürün',x.itemType||'',true);
+    if(x.karat)body+=receiptPairV644('Ayar',x.karat,false);
+    if(Number(x.gram||0))body+=receiptPairV644('Yaklaşık Gram',qty(x.gram)+' GR',false);
+    if(x.size)body+=receiptPairV644('Ölçü',x.size,false);
+    if(x.model)body+=receiptPairV644('Model / Açıklama',x.model,false);
+    body+='<div class="dash"></div>';
+    if(Number(x.price||0))body+=receiptPairV644('Fiyat',x.priceUnit==='TL'?money(x.price):qty(x.price)+' '+(x.priceUnit||'HAS'),true);
+    if(Number(x.deposit||0))body+=receiptPairV644('Alınan Kapora',x.depositUnit==='TL'?money(x.deposit):qty(x.deposit)+' '+(x.depositUnit||'HAS'),false);
+    if(Number(x.price||0)&&Number(x.deposit||0)&&(x.priceUnit||'HAS')===(x.depositUnit||'TL'))body+=receiptPairV644('Kalan',x.priceUnit==='TL'?money(Math.max(0,x.price-x.deposit)):qty(Math.max(0,x.price-x.deposit))+' '+x.priceUnit,true);
+    if(x.dueDate)body+=receiptPairV644('Teslim Tarihi',String(x.dueDate).split('-').reverse().join('.'),true);
+    body+=receiptPairV644('Durum',x.status||'Sipariş Alındı',false);
+    if(x.note)body+=receiptPairV644('Not',x.note,false);
+    body+='<div class="sign"><div>Müşteri</div><div>Siparişi Alan</div></div>';
+    return receiptDocV644('SİPARİŞ FİŞİ',x.docNo,x.createdAt,x.customerName||'',body,'Bu fişi ürün tesliminde ibraz ediniz. Altın fiyatı ve gram teslimde kesinleşir.');
+  }
+  /* Kapora cariye gerçekten işlendi mi: cari hareketin açıklamasında sipariş numarası aranır (pencere kaydedilmeden kapatıldıysa işlenmemiş sayılır). */
+  function orderDepositPostedV8(x){return !!x&&(state.customerMoves||[]).some(m=>m.customerId===x.customerId&&String(m.description||'').includes(x.docNo));}
+  function printOrderReceiptV8(id){const x=ordersV8().find(o=>o.id===id);if(!x)return toast('Sipariş bulunamadı','err');return printReceiptHtmlV644(orderReceiptHtmlV8(x),'Sipariş fişi');}
+  /* Müşteri carisini bul; yoksa aç. */
+  function orderCustomerV8(name,phone){
+    const up=String(name||'').trim().toLocaleUpperCase('tr-TR');if(!up)return null;
+    let c=(state.customers||[]).find(k=>String(k.name||'').toLocaleUpperCase('tr-TR')===up);
+    if(!c){c={id:uid('C'),code:String(Date.now()).slice(-6),name:up,type:'Müşteri',accountingNature:defaultNatureForType('Müşteri'),phone:String(phone||'').trim(),email:'',address:'',tlBalance:0,hasBalance:0,otherBalances:{},openingBalances:{},createdAt:now(),note:'Sipariş fişinden açıldı'};state.customers.push(c);audit(up+' carisi sipariş fişinden açıldı','Cari');}
+    else if(phone&&!c.phone&&!c.mobile)c.phone=String(phone).trim();
+    return c;
+  }
+  /* Kaporayı cari hesaba işle: Cari Hesap İşlemleri penceresi doldurularak açılır; kaydetmeyi kullanıcı yapar. */
+  function orderDepositToCariV8(x){
+    const c=(state.customers||[]).find(k=>k.id===x.customerId);if(!c)return toast('Müşteri carisi bulunamadı','err');
+    openCariMove(c.id);
+    setTimeout(()=>{const g=id=>document.getElementById(id);const t=g('cmType');if(!t)return;
+      t.value=x.depositUnit==='TL'?'NT':'AL';t.dispatchEvent(new Event('change',{bubbles:true}));
+      setTimeout(()=>{const u=g('cmUnit');if(u){u.value=x.depositUnit||'TL';u.dispatchEvent(new Event('change',{bubbles:true}));}
+        const a=g('cmAmount');if(a){a.value=String(x.deposit);a.dispatchEvent(new Event('input',{bubbles:true}));}
+        const d=g('cmDesc');if(d)d.value=`Sipariş kaporası ${x.docNo} · ${x.itemType||''}`.trim();
+        const s=g('cmSide');if(s&&x.depositUnit!=='TL'){s.value='credit';s.dispatchEvent(new Event('change',{bubbles:true}));}
+      },80);},60);
+    toast('Kaporayı cari hesaba işlemek için açılan pencerede kontrol edip KAYDET deyin');
+  }
+  function openOrderFormV8(id){
+    const old=id?ordersV8().find(o=>o.id===id):null;
+    const x=old?clone(old):{id:uid('SPR'),docNo:nextOrderNoV8(),period:state.activePeriod,createdAt:now(),customerId:'',customerName:'',phone:'',itemType:'',karat:'',gram:'',size:'',model:'',price:'',priceUnit:'HAS',deposit:'',depositUnit:'TL',dueDate:'',status:'Sipariş Alındı',note:'',createdBy:session.name};
+    const custOpts=(state.customers||[]).filter(c=>c.id!=='CASH').map(c=>`<option value="${esc(c.name)}">${esc(c.phone||c.mobile||c.type||'')}</option>`).join('');
+    const unitSel=(id,v,list)=>`<select id="${id}" class="select">${list.map(u=>`<option ${u===v?'selected':''}>${u}</option>`).join('')}</select>`;
+    const html=`<div class="form-grid">
+      <div class="labelled"><label>Fiş No</label><input class="input" value="${esc(x.docNo)}" readonly></div>
+      <div class="labelled span-2"><label>Müşteri (cari)</label><input id="ordCustomer" class="input" list="ordCustomerList" value="${esc(x.customerName)}" autocomplete="off" placeholder="Cari adı; yoksa yeni cari açılır"><datalist id="ordCustomerList">${custOpts}</datalist></div>
+      <div class="labelled"><label>Telefon</label><input id="ordPhone" class="input" value="${esc(x.phone)}" inputmode="tel"></div>
+      <div class="labelled span-2"><label>Ürün</label><input id="ordItem" class="input" value="${esc(x.itemType)}" placeholder="Bilezik, kolye, yüzük..."></div>
+      <div class="labelled"><label>Ayar</label><input id="ordKarat" class="input" value="${esc(x.karat)}" placeholder="22 / 916"></div>
+      <div class="labelled"><label>Yaklaşık Gram</label><input id="ordGram" class="input" type="number" step="0.01" value="${esc(x.gram)}"></div>
+      <div class="labelled"><label>Ölçü</label><input id="ordSize" class="input" value="${esc(x.size)}" placeholder="Bilezik çapı, yüzük ölçüsü"></div>
+      <div class="labelled span-3"><label>Model / Açıklama</label><input id="ordModel" class="input" value="${esc(x.model)}" placeholder="Model, desen, taş..."></div>
+      <div class="labelled"><label>Fiyat</label><input id="ordPrice" class="input" type="text" inputmode="decimal" value="${esc(x.price)}"></div>
+      <div class="labelled"><label>Fiyat Birimi</label>${unitSel('ordPriceUnit',x.priceUnit,['HAS','TL'])}</div>
+      <div class="labelled"><label>Kapora</label><input id="ordDeposit" class="input" type="text" inputmode="decimal" value="${esc(x.deposit)}"></div>
+      <div class="labelled"><label>Kapora Birimi</label>${unitSel('ordDepositUnit',x.depositUnit,['TL','HAS'])}</div>
+      <div class="labelled"><label>Teslim Tarihi</label><input id="ordDue" class="input" type="date" value="${esc(x.dueDate)}"></div>
+      <div class="labelled"><label>Durum</label>${unitSel('ordStatus',x.status,ORDER_STATUSES_V8)}</div>
+      <div class="labelled span-4"><label>Not</label><textarea id="ordNote" class="textarea" rows="2">${esc(x.note)}</textarea></div>
+      <label class="span-4" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ordPrint" ${old?'':'checked'}> Kaydettikten sonra sipariş fişini yazdır</label>
+      ${old&&orderDepositPostedV8(old)?`<div class="notice span-4">Kapora cari hesaba işlendi.</div>`:'<label class="span-4" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ordPostDeposit" checked> Kaporayı müşterinin cari hesabına işle (Cari Hesap İşlemleri penceresi açılır)</label>'}
+    </div>`;
+    const num=v=>Number(String(v||'').replace(/\./g,'').replace(',','.'))||0;
+    modal(old?'Sipariş Fişini Düzenle':'Yeni Sipariş Fişi',html,()=>{
+      const g=i=>document.getElementById(i);
+      x.customerName=g('ordCustomer').value.trim().toLocaleUpperCase('tr-TR');x.phone=g('ordPhone').value.trim();x.itemType=g('ordItem').value.trim();x.karat=g('ordKarat').value.trim();x.gram=Number(g('ordGram').value||0);x.size=g('ordSize').value.trim();x.model=g('ordModel').value.trim();
+      x.price=/,/.test(g('ordPrice').value)?num(g('ordPrice').value):Number(g('ordPrice').value||0);x.priceUnit=g('ordPriceUnit').value;
+      x.deposit=/,/.test(g('ordDeposit').value)?num(g('ordDeposit').value):Number(g('ordDeposit').value||0);x.depositUnit=g('ordDepositUnit').value;
+      x.dueDate=g('ordDue').value;x.status=g('ordStatus').value;x.note=g('ordNote').value.trim();x.updatedAt=now();
+      if(!x.customerName||!x.itemType)return toast('Müşteri ve ürünü yazın','err');
+      const c=orderCustomerV8(x.customerName,x.phone);x.customerId=c.id;x.customerName=c.name;
+      if(x.status==='Teslim Edildi'&&!x.deliveredAt){x.deliveredAt=now();x.deliveredBy=session.name;}
+      const printIt=!!g('ordPrint')?.checked,postDep=!!g('ordPostDeposit')?.checked&&x.deposit>0&&!orderDepositPostedV8(x);
+      const list=ordersV8();if(old){const i=list.findIndex(o=>o.id===old.id);if(i>=0)list[i]=x;else list.unshift(x);}else list.unshift(x);
+      save();audit(x.docNo+' sipariş '+(old?'güncellendi':'alındı')+' · '+x.customerName+' · '+x.itemType,'Sipariş');closeModal();render();
+      toast(old?'Sipariş güncellendi':'Sipariş fişi oluşturuldu');
+      if(printIt)setTimeout(()=>printOrderReceiptV8(x.id),150);
+      if(postDep)setTimeout(()=>orderDepositToCariV8(x),printIt?600:150);
+    },old?'GÜNCELLE':'SİPARİŞ FİŞİ OLUŞTUR');
+    document.getElementById('ordCustomer')?.addEventListener('change',()=>{const n=document.getElementById('ordCustomer').value.trim().toLocaleUpperCase('tr-TR'),c=(state.customers||[]).find(k=>String(k.name||'').toLocaleUpperCase('tr-TR')===n);if(c&&!document.getElementById('ordPhone').value)document.getElementById('ordPhone').value=c.phone||c.mobile||'';});
+  }
+  function pageOrdersV8(){
+    const rows=ordersV8().filter(x=>x.period===state.activePeriod).slice().sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+    const open=rows.filter(x=>!['Teslim Edildi','İptal'].includes(x.status)).length,ready=rows.filter(x=>x.status==='Hazır').length;
+    const body=rows.map(x=>`<tr data-order-row${x.status==='İptal'?' style="opacity:.55"':''}${dfRowV8(x.createdAt,[x.docNo,x.customerName,x.phone,x.itemType,x.model,x.status].join(' '))}><td><strong>${esc(x.docNo)}</strong><br><small class="muted">${trDate(x.createdAt)}</small></td><td><strong>${esc(x.customerName)}</strong><br><small>${esc(x.phone||'')}</small></td><td>${esc(x.itemType)}${x.karat?' <small>'+esc(x.karat)+'</small>':''}${Number(x.gram||0)?'<br><small>~'+qty(x.gram)+' GR</small>':''}${x.model?'<br><small>'+esc(x.model)+'</small>':''}</td><td class="num">${orderAmountTextV8(x.price,x.priceUnit)}${Number(x.deposit||0)?'<br><small>Kapora '+orderAmountTextV8(x.deposit,x.depositUnit)+(orderDepositPostedV8(x)?' ✓ cari':' · cariye işlenmedi')+'</small>':''}</td><td>${x.dueDate?esc(String(x.dueDate).split('-').reverse().join('.')):'—'}</td><td><select class="select" data-order-status="${esc(x.id)}">${ORDER_STATUSES_V8.map(s=>`<option ${s===x.status?'selected':''}>${s}</option>`).join('')}</select></td><td><div class="addon-actions"><button class="btn btn-outline btn-sm" data-order-print="${esc(x.id)}">Fiş</button><button class="btn btn-outline btn-sm" data-order-edit="${esc(x.id)}">Düzelt</button>${Number(x.deposit||0)&&!orderDepositPostedV8(x)?`<button class="btn btn-outline btn-sm" data-order-deposit="${esc(x.id)}">Kaporayı Cariye İşle</button>`:''}<button class="btn btn-outline btn-sm" data-order-cari="${esc(x.customerId)}">Cari</button></div></td></tr>`).join('');
+    return `<div class="page-title"><div><h1>Sipariş Fişleri</h1><p>Müşteri siparişi (bilezik, kolye…) — müşterinin carisine bağlanır, fiyat HAS veya TL, kapora cari hesaba işlenir.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" id="newOrder">+ Yeni Sipariş Fişi</button></div></div>
+      <div class="grid grid-4">${metric('Açık Sipariş',String(open),'Teslim edilmemiş')}${metric('Hazır',String(ready),'Müşteriye haber verilecek')}${metric('Toplam',String(rows.length),'Bu dönem')}</div>
+      <div class="card" style="margin-top:12px">${dfBarV8('orders','Fiş no, müşteri, ürün…')}<div class="table-wrap"><table class="table" id="ordersTable"><thead><tr><th>Fiş</th><th>Müşteri</th><th>Ürün</th><th class="num">Fiyat / Kapora</th><th>Teslim</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>${body||'<tr><td colspan="7">Henüz sipariş yok.</td></tr>'}</tbody></table></div></div>`;
+  }
+  function bindOrdersV8(){
+    document.getElementById('newOrder')?.addEventListener('click',()=>openOrderFormV8());
+    document.querySelectorAll('[data-order-edit]').forEach(b=>b.addEventListener('click',()=>openOrderFormV8(b.dataset.orderEdit)));
+    document.querySelectorAll('[data-order-print]').forEach(b=>b.addEventListener('click',()=>printOrderReceiptV8(b.dataset.orderPrint)));
+    document.querySelectorAll('[data-order-cari]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.orderCari)openCariMove(b.dataset.orderCari);}));
+    document.querySelectorAll('[data-order-deposit]').forEach(b=>b.addEventListener('click',()=>{const x=ordersV8().find(o=>o.id===b.dataset.orderDeposit);if(!x)return;orderDepositToCariV8(x);}));
+    document.querySelectorAll('[data-order-status]').forEach(s=>s.addEventListener('change',()=>{const x=ordersV8().find(o=>o.id===s.dataset.orderStatus);if(!x)return;x.status=s.value;x.updatedAt=now();if(x.status==='Teslim Edildi'&&!x.deliveredAt){x.deliveredAt=now();x.deliveredBy=session.name;}save();audit(x.docNo+' sipariş durumu: '+x.status,'Sipariş');render();}));
+  }
+  {const __rp=renderPage,__bp=bindPage;
+    renderPage=function(r){if(r==='orders')return pageOrdersV8();return __rp(r);};
+    bindPage=function(r){__bp(r);if(r==='orders')bindOrdersV8();};
+    if(!navItems.some(x=>x[0]==='orders')){const ix=navItems.findIndex(x=>x[0]==='repairs');navItems.splice(ix>=0?ix+1:navItems.length,0,['orders','✎','Sipariş']);}}
+
   if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
   render();
   setTimeout(()=>resumePendingNfcReturnV635(),450);

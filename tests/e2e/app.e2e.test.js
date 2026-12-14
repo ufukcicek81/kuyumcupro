@@ -4136,6 +4136,54 @@ test('tamir: bir fişe birden fazla ürün eklenir; fişte, listede ve düzeltme
   await p.context().close();
 });
 
+test('Sipariş fişi: müşteri carisi açılır, fiyat HAS, fiş yazdırılır, kapora Cari Hesap İşlemleri penceresiyle cariye işlenir', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st = fb.db.state; st.settings = st.settings || {}; st.settings.receiptPrinter = { ...(st.settings.receiptPrinter || {}), mode: 'browser' }; fb.db.state = st;
+  await p.context().close(); p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { window.__printed = ''; window.open = () => ({ document: { open() {}, write(h) { window.__printed += h; }, close() {} }, focus() {}, print() {}, close() {} }); });
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); (document.querySelector('[data-route="orders"],[data-go="orders"]') || document.querySelector('[data-route="dashboard"]')).click(); });
+  if (!(await p.$('#newOrder'))) await p.evaluate(() => { const l = [...document.querySelectorAll('[data-route],[data-go]')].find((e) => (e.dataset.route || e.dataset.go) === 'orders'); l && l.click(); });
+  await p.waitForSelector('#newOrder');
+  await p.click('#newOrder'); await p.waitForSelector('#ordCustomer');
+  await p.fill('#ordCustomer', 'Sipariş Deneme Müşteri'); await p.fill('#ordPhone', '0555 000 00 03');
+  await p.fill('#ordItem', 'BİLEZİK'); await p.fill('#ordKarat', '22'); await p.fill('#ordGram', '20');
+  await p.fill('#ordPrice', '21,5'); await p.fill('#ordDeposit', '5000');
+  assert.equal(await p.inputValue('#ordPriceUnit'), 'HAS'); assert.equal(await p.inputValue('#ordDepositUnit'), 'TL');
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && !(fb.db.state.ordersV8 || []).length; i++) await p.waitForTimeout(250);
+  const o = fb.db.state.ordersV8[0];
+  assert.match(o.docNo, /^SPR-\d{4}-000001$/);
+  assert.equal(o.price, 21.5); assert.equal(o.priceUnit, 'HAS'); assert.equal(o.deposit, 5000);
+  const c = fb.db.state.customers.find((x) => x.id === o.customerId);
+  assert.ok(c, 'müşteri carisi açılmalı'); assert.equal(c.name, 'SİPARİŞ DENEME MÜŞTERİ'); assert.equal(c.type, 'Müşteri');
+  for (let i = 0; i < 20 && !(await p.evaluate(() => window.__printed)); i++) await p.waitForTimeout(250);
+  const printed = await p.evaluate(() => window.__printed);
+  assert.match(printed, /SİPARİŞ FİŞİ/); assert.match(printed, /BİLEZİK/); assert.match(printed, /21,5|21\.5/);
+  // Kapora için Cari Hesap İşlemleri penceresi doldurulmuş açılır
+  await p.waitForSelector('#cmType', { timeout: 5000 });
+  assert.equal(await p.inputValue('#cmType'), 'NT');
+  assert.match(await p.inputValue('#cmAmount'), /^5\.?000/);
+  assert.match(await p.inputValue('#cmDesc'), /Sipariş kaporası SPR-/);
+  await p.click('#modalConfirm');
+  await p.waitForSelector('#cariSummarySave'); await p.click('#cariSummarySave');
+  for (let i = 0; i < 40 && !(fb.db.state.customerMoves || []).some((m) => m.customerId === o.customerId); i++) await p.waitForTimeout(250);
+  const mv = fb.db.state.customerMoves.find((m) => m.customerId === o.customerId);
+  assert.ok(mv, 'kapora cari harekete işlenmeli');
+  assert.ok(Math.abs(Number(fb.db.state.customers.find((x) => x.id === o.customerId).tlBalance) + 5000) < 0.01 || Math.abs(Number(fb.db.state.customers.find((x) => x.id === o.customerId).tlBalance) - 5000) < 0.01, 'cari TL bakiyesi 5.000 oynamalı');
+  if (await p.$('#modalCancel')) { await p.click('#modalCancel'); await p.waitForTimeout(300); }
+  const row = await p.innerText('#ordersTable');
+  assert.match(row, /✓ cari/, 'kapora işlendi görünmeli');
+  assert.match(row, /SİPARİŞ DENEME MÜŞTERİ/); assert.match(row, /21,5\d* HAS|21\.5\d* HAS/);
+  // Durum değişir
+  await p.selectOption('[data-order-status]', 'Hazır');
+  for (let i = 0; i < 40 && fb.db.state.ordersV8[0].status !== 'Hazır'; i++) await p.waitForTimeout(250);
+  assert.equal(fb.db.state.ordersV8[0].status, 'Hazır');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('WhatsApp otomatik (köprü): QR gösterilir, bağlanınca tamir mesajları köprüden gönderilir', async () => {
   const http = require('http');
   const kopru = require('../../kopru/asil-kopru.js');
