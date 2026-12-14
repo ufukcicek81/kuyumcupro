@@ -4506,7 +4506,25 @@ function stockSummaryView(){
     for(const r of (state.invoiceRecords||[])){if(r.status==='İptal')continue;const o=invoiceBankForRecordV7(r);if(!o||o.id===b.id||o.iban!==b.iban)continue;const rc=r.kind==='havale'?(r.manual||{}).receiver||{}:r.receiver||{};if(!bankBadNameV7(rc.name))return rc.name;}
     return '';
   }
-  function bankSenderOfV7(b){return b?(b.sender||bankSenderGuessV7(b.description)||bankNameByTcV7(b.tckn)||bankNameByIbanV7(b)):'';}
+  /* Boşluksuz açıklamadan isim: "halilibrahimyıldırımaltınödemesi…" → kabul sözünden önceki harfler alınır,
+     sık kullanılan adlarla bölünür → "HALİL İBRAHİM YILDIRIM". Kayıtlı cari adıyla (boşluksuz) eşleşirse o ad kullanılır. */
+  const TR_FIRST_NAMES_V8='AHMET MEHMET MUSTAFA ALI HASAN HUSEYIN IBRAHIM ISMAIL OSMAN YUSUF MURAT OMER RAMAZAN HALIL SULEYMAN ABDULLAH MAHMUT RECEP SALIH FATIH KADIR EMRE HAKAN ADEM KEMAL YASAR BEKIR MUSA METIN SERKAN ORHAN BURAK UGUR SINAN VOLKAN CEM CEMAL CENGIZ ERKAN ERDAL GOKHAN TUNCAY ONUR EMIN ENES YUNUS FURKAN BERKAY SAMET SEDAT SELIM SERDAR TOLGA TUNA UMUT YASIN ZEKI CAN CANER BARIS BULENT DURSUN EYUP FERHAT IRFAN KENAN LEVENT NURI OKAN OZAN RIZA SAMI TAHIR TAMER TANER VEDAT YAVUZ ZAFER ABDURRAHMAN MUHAMMED MUHAMMET HAMZA TAHA BILAL ARDA EGE KAAN EFE ALPER ALP ERCAN ERHAN EROL ERSIN HUSNU KAZIM NECATI NIHAT RAHMI SAFFET SEVKET SUKRU TURGAY TURAN UFUK YILMAZ FATMA AYSE EMINE HATICE ZEYNEP ELIF MERYEM SEVGI SULTAN HACER HAVVA KEZBAN ZEHRA ESRA MERVE BUSRA KUBRA SEMA SEDA DERYA DILEK EBRU GAMZE GUL GULSUM HULYA LEYLA MELEK NUR NURAY OZLEM PINAR SEVIM SIBEL TUBA YASEMIN YELIZ AYNUR AYSEL AYTEN BAHAR BANU BETUL BURCU CANAN CEREN DIDEM DUYGU ECE ESIN FILIZ GIZEM GONUL HANDE IREM KADER MELIKE NAZLI NESLIHAN NILAY OYA RABIA SELIN SERAP SEVDA SONGUL TUGBA TULAY YAGMUR ZUHAL ASLI BIRSEN CIGDEM DAMLA ELIF ESMA GULAY GULSEN HAYRIYE HIKMET NEVIN NURTEN SAADET SAFIYE SAKINE SERPIL SEVGUL SUNA SUREYYA TULIN UMMUHAN YETER'.split(' ');
+  function bankFlatSenderV8(desc){
+    const src=String(desc||'').toLocaleUpperCase('tr-TR'),fold=s=>s.replace(/[ÇĞİÖŞÜ]/g,c=>({Ç:'C',Ğ:'G',İ:'I',Ö:'O',Ş:'S',Ü:'U'})[c]);
+    const words=src.split(/[^A-ZÇĞİÖŞÜ]+/).filter(w=>w.length>=10);if(!words.length)return '';
+    const cfg=bankWatchCfgV7(),ok=String(cfg.ok+',ODEMESI,ODEME,EFT,FAST,HAVALE').split(/[,\n;]/).map(x=>bankNormV7(x).replace(/ /g,'')).filter(x=>x.length>=4);
+    for(const w of words){
+      const f=fold(w);let cut=f.length;ok.forEach(o=>{const i=f.indexOf(o);if(i>=0&&i<cut)cut=i;});
+      const part=w.slice(0,cut),pf=f.slice(0,cut);if(pf.length<6)continue;
+      const cust=(state.customers||[]).find(c=>c.name&&fold(String(c.name).toLocaleUpperCase('tr-TR')).replace(/[^A-Z]/g,'')===pf);if(cust)return cust.name;
+      const out=[];let i=0;
+      while(i<pf.length){let best='';TR_FIRST_NAMES_V8.forEach(n=>{if(n.length>best.length&&pf.startsWith(n,i)&&pf.length-(i+n.length)!==1&&pf.length-(i+n.length)!==2)best=n;});if(!best||out.length>=3)break;out.push(part.slice(i,i+best.length));i+=best.length;}
+      if(!out.length)continue;if(i<pf.length)out.push(part.slice(i));
+      return out.join(' ');
+    }
+    return '';
+  }
+  function bankSenderOfV7(b){return b?(b.sender||bankSenderGuessV7(b.description)||bankNameByTcV7(b.tckn)||bankFlatSenderV8(b.description)||bankNameByIbanV7(b)):'';}
   /* POS'un kredi kartı net satış aktarımı (İşlemTürü CCP, "NET SATIŞ TUTARI") havale değildir. */
   function bankIsTransferV7(r,desc){const t=Object.keys(r||{}).find(k=>/^islem.?turu$|^i̇şlem.?türü$/i.test(k));if(t&&/^\s*CCP\s*$/i.test(String(r[t]||'')))return false;return !/NET SATI[SŞ] TUTARI/i.test(String(desc||''));}
   function invoiceBankForRecordV7(r){
@@ -11530,7 +11548,7 @@ function stockSummaryView(){
     const amount=Math.round(Number(m.tlAmount??m.amount??0)*100)/100,c=state.customers.find(x=>x.id===m.customerId)||state.customers.find(x=>x.name&&x.name===m.customer);
     const r={id:uid('INV'),kind:'havale',financeMoveId:m.id,period:state.activePeriod,date:now(),saleDate:m.date,saleDocNo:m.sourceDocNo||'HAVALE',customerId:c?.id||'',customerName:c?.name||m.customer||'',amount,bankAmount:amount,currency:'TL',documentType:state.invoiceSettings.defaultDocumentType||'AUTO',status:'Taslak',createdBy:session.name,
       manual:{karat:'22',gram:'',goldAmount:Math.round(amount*(1-invoiceLabourPctV7()/100)*100)/100,description:m.description||bankIncomingForMoveV7(m)?.description||'',receiver:{name:c?.name||m.customer||'',tckn:c?.tckn||c?.tc||bankIncomingForMoveV7(m)?.tckn||'',vkn:c?.vkn||c?.taxNo||'',address:c?.address||'',phone:c?.phone||c?.mobile||'',email:c?.email||''}}};
-    invoiceReceiverBankFillV7(r,r.manual.receiver);
+    invoiceReceiverBankFillV7(r,r.manual.receiver);if(!r.customerName&&r.manual.receiver.name)r.customerName=r.manual.receiver.name;
     state.invoiceRecords.unshift(r);save();invoiceView='records';render();toast('Havale için fatura taslağı oluşturuldu');openInvoiceDraftV7(r.id);
   }
   /* Havale faturası: Perakende → ÖZEL MATRAH (805 altın / 808 gümüş): tek satır, tutar altın + işçilik, KDV yalnız işçilikten.
@@ -11588,7 +11606,7 @@ function stockSummaryView(){
     const amount=b.amount,c=b.tckn?state.customers.find(x=>String(x.tckn||x.tc||'')===b.tckn):null;
     const r={id:uid('INV'),kind:'havale',bankIncomingId:b.id,period:state.activePeriod,date:now(),saleDate:b.date,saleDocNo:'HAVALE',customerId:c?.id||'',customerName:c?.name||'',amount,bankAmount:amount,currency:'TL',documentType:state.invoiceSettings.defaultDocumentType||'AUTO',status:'Taslak',createdBy:session.name,
       manual:{karat:'22',gram:'',goldAmount:Math.round(amount*(1-invoiceLabourPctV7()/100)*100)/100,description:b.description||'',receiver:{name:c?.name||'',tckn:b.tckn||c?.tckn||c?.tc||'',vkn:c?.vkn||c?.taxNo||'',address:c?.address||'',phone:c?.phone||c?.mobile||'',email:c?.email||''}}};
-    invoiceReceiverBankFillV7(r,r.manual.receiver);
+    invoiceReceiverBankFillV7(r,r.manual.receiver);if(!r.customerName&&r.manual.receiver.name)r.customerName=r.manual.receiver.name;
     state.invoiceRecords.unshift(r);save();invoiceView='records';render();toast('Havale için fatura taslağı oluşturuldu');openInvoiceDraftV7(r.id);
   }
   /* Gider Pusulası (VUK 234): vergi mükellefi olmayan kişiden yapılan hurda / ziynet alışında alıcı (kuyumcu) düzenler.
