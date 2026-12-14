@@ -36,6 +36,13 @@ test('gizli patron kasası: Ctrl+Shift+K ile kasadan nakit alınır, bilanço de
     await a.evaluate(() => document.querySelector('[data-go="sales"],[data-route="sales"]')?.click());
     await a.waitForSelector('#saleCustomerList', { state: 'attached' });
     assert.ok(!(await a.$$eval('#saleCustomerList option', (o) => o.map((x) => x.value))).includes('PATRON'));
+    // F10 Fişler ve Kasa / Banka hareketlerinde görünmez
+    await a.evaluate(() => document.querySelector('[data-go="finance"],[data-route="finance"]')?.click());
+    await a.waitForTimeout(500);
+    assert.ok(!/PATRON/.test(await a.innerText('body')), 'Kasa / Banka hareketlerinde PATRON görünmemeli');
+    await a.keyboard.press('F10'); await a.waitForTimeout(600);
+    assert.ok(!/PATRON/.test(await a.innerText('body')), 'F10 Fişler listesinde PATRON görünmemeli');
+    for (let i = 0; i < 3 && (await a.$('#modalRoot')); i++) { await a.evaluate(() => (document.getElementById('modalX') || document.getElementById('modalCancel'))?.click()); await a.waitForTimeout(300); }
     // İade
     await a.keyboard.press('Control+Shift+K'); await a.waitForSelector('#ptMode');
     await a.selectOption('#ptMode', 'iade'); await a.fill('#ptAmount', '1500'); await a.click('#modalConfirm');
