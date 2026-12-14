@@ -4096,6 +4096,46 @@ test('tamir: kayıtlı tamirde telefon düzeltilip GÜNCELLE denince kaydedilir'
   await p.context().close();
 });
 
+test('tamir: bir fişe birden fazla ürün eklenir; fişte, listede ve düzeltmede hepsi görünür, ürün kaldırılabilir', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st = fb.db.state; st.settings = st.settings || {}; st.settings.receiptPrinter = { ...(st.settings.receiptPrinter || {}), mode: 'browser' }; fb.db.state = st;
+  await p.context().close(); p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { window.__printed = ''; window.open = () => ({ document: { open() {}, write(h) { window.__printed += h; }, close() {} }, focus() {}, print() {}, close() {} }); });
+  await p.evaluate(() => document.querySelector('[data-route="repairs"],[data-go="repairs"]').click());
+  await p.click('#newRepair'); await p.waitForSelector('#repCustomer');
+  await p.fill('#repCustomer', 'ÇOK ÜRÜNLÜ MÜŞTERİ'); await p.fill('#repPhone', '0555 000 00 02');
+  await p.fill('#repItem', 'YÜZÜK'); await p.fill('#repRequest', 'Küçültme');
+  await p.click('#repAddItem'); await p.click('#repAddItem');
+  const blocks = await p.$$('#repExtraItems [data-rep-extra]');
+  assert.equal(blocks.length, 2);
+  await p.fill('#repExtraItems [data-rep-extra]:nth-child(1) [data-rx="itemType"]', 'KOLYE');
+  await p.fill('#repExtraItems [data-rep-extra]:nth-child(1) [data-rx="repairRequest"]', 'Kilit değişimi');
+  await p.fill('#repExtraItems [data-rep-extra]:nth-child(2) [data-rx="itemType"]', 'SAAT');
+  await p.fill('#repExtraItems [data-rep-extra]:nth-child(2) [data-rx="repairRequest"]', 'Pil');
+  await p.$eval('#repAutoPrint', (e) => { e.checked = true; });
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && !((fb.db.state.repairs || [])[0]?.extraItems || []).length; i++) await p.waitForTimeout(250);
+  const r = fb.db.state.repairs[0];
+  assert.deepEqual(r.extraItems.map((x) => x.itemType), ['KOLYE', 'SAAT']);
+  for (let i = 0; i < 20 && !(await p.evaluate(() => window.__printed)); i++) await p.waitForTimeout(250);
+  const printed = await p.evaluate(() => window.__printed);
+  assert.match(printed, /ÜRÜN 1 \/ 3/); assert.match(printed, /KOLYE/); assert.match(printed, /Pil/);
+  if (await p.$('#modalCancel')) { await p.click('#modalCancel'); await p.waitForTimeout(300); }
+  const row = await p.innerText('[data-repair-row]');
+  assert.match(row, /KOLYE, SAAT/); assert.match(row, /Küçültme, Kilit değişimi, Pil/);
+  // Düzelt: ürünler gelir, biri kaldırılır
+  await p.click('[data-repair-edit]'); await p.waitForSelector('#repExtraItems');
+  assert.equal((await p.$$('#repExtraItems [data-rep-extra]')).length, 2);
+  await p.click('#repExtraItems [data-rep-extra]:nth-child(1) [data-rep-extra-del]');
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && (fb.db.state.repairs[0].extraItems || []).length !== 1; i++) await p.waitForTimeout(250);
+  assert.deepEqual(fb.db.state.repairs[0].extraItems.map((x) => x.itemType), ['SAAT']);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('WhatsApp otomatik (köprü): QR gösterilir, bağlanınca tamir mesajları köprüden gönderilir', async () => {
   const http = require('http');
   const kopru = require('../../kopru/asil-kopru.js');
