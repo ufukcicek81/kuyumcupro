@@ -2970,6 +2970,48 @@ test('Altın ürün seri barkod: kaydedince pencere ürün cinsi ve işçilik ko
   await p.context().close();
 });
 
+test('Tarih filtresi: fatura kayıtları ve kasa/banka hareketleri başlangıç-bitiş tarihine ve aramaya göre süzülür', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state;
+  const d = (n) => new Date(Date.now() - n * 86400e3).toISOString();
+  const day = (n) => { const x = new Date(Date.now() - n * 86400e3); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  st.invoiceRecords = [
+    { id: 'INV-A', kind: 'havale', period: st.activePeriod, date: d(0), saleDate: d(0), saleDocNo: 'HAVALE', customerName: 'BUGÜN MÜŞTERİ', amount: 1000, status: 'Taslak', manual: { receiver: { name: 'BUGÜN MÜŞTERİ' } } },
+    { id: 'INV-B', kind: 'havale', period: st.activePeriod, date: d(10), saleDate: d(10), saleDocNo: 'HAVALE', customerName: 'ESKİ MÜŞTERİ', amount: 2000, status: 'Taslak', manual: { receiver: { name: 'ESKİ MÜŞTERİ' } } }
+  ];
+  st.financeMoves = (st.financeMoves || []).concat([
+    { id: 'FM-A', period: st.activePeriod, date: d(0), direction: 'Giriş', type: 'Tahsilat', accountKind: 'Kasa', accountName: 'TL KASA', amount: 10, tlAmount: 10, description: 'FİLTRE-BUGÜN', user: 'Admin' },
+    { id: 'FM-B', period: st.activePeriod, date: d(10), direction: 'Giriş', type: 'Tahsilat', accountKind: 'Kasa', accountName: 'TL KASA', amount: 20, tlAmount: 20, description: 'FİLTRE-ESKİ', user: 'Admin' }
+  ]);
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  // Fatura kayıtları
+  await p.evaluate(() => document.querySelector('[data-route="invoices"],[data-go="invoices"]').click());
+  await p.click('[data-invoice-view="records"]');
+  await p.waitForSelector('[data-dfbar="invRecords"]');
+  const vis = (sel) => p.$$eval(sel, (rs) => rs.filter((r) => r.style.display !== 'none').map((r) => r.innerText));
+  assert.equal((await vis('[data-invoice-row]')).length, 2);
+  await p.fill('[data-dfbar="invRecords"] [data-df="from"]', day(1));
+  let rows = await vis('[data-invoice-row]');
+  assert.equal(rows.length, 1); assert.match(rows[0], /BUGÜN MÜŞTERİ/);
+  await p.click('[data-dfbar="invRecords"] [data-df="clear"]');
+  await p.fill('[data-dfbar="invRecords"] [data-df="q"]', 'eski');
+  rows = await vis('[data-invoice-row]');
+  assert.equal(rows.length, 1); assert.match(rows[0], /ESKİ MÜŞTERİ/);
+  // Kasa / Banka hareketleri
+  await p.evaluate(() => document.querySelector('[data-route="finance"],[data-go="finance"]').click());
+  await p.waitForSelector('[data-dfbar="finMoves"]');
+  await p.fill('[data-dfbar="finMoves"] [data-df="q"]', 'filtre');
+  assert.equal((await vis('[data-df-day]')).length, 2);
+  await p.fill('[data-dfbar="finMoves"] [data-df="to"]', day(5));
+  rows = await vis('[data-df-day]');
+  assert.equal(rows.length, 1); assert.match(rows[0], /FİLTRE-ESKİ/);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('ALTIN STOKLARI: stoğu olmayan açık stok ve hurda kartları listede görünmez', async () => {
   const fb = createFakeFirebase();
   let p = await newDevice(browser, appUrl, fb);
