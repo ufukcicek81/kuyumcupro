@@ -19,7 +19,7 @@ let lastError = '';
 let queue = Promise.resolve();
 let lastSendAt = 0;
 let daily = { day: '', count: 0 };
-let opts = { minIntervalMs: 4000, dailyLimit: 300, log: () => {} };
+let opts = { minIntervalMs: 4000, dailyLimit: 300, sendWaitMs: 45000, log: () => {} };
 let reconnectTimer = null;
 let failCount = 0;        // açılmadan art arda kopma sayısı (bekleme süresini uzatır)
 let lastCode = 0;
@@ -82,6 +82,7 @@ function configure(o = {}) {
     ...opts,
     minIntervalMs: Math.max(1000, Number(o.waMinIntervalMs || opts.minIntervalMs)),
     dailyLimit: Math.max(1, Number(o.waDailyLimit || opts.dailyLimit)),
+    sendWaitMs: Math.max(0, Number(o.waSendWaitMs != null ? o.waSendWaitMs : opts.sendWaitMs)),
     log: typeof o.log === 'function' ? o.log : opts.log
   };
 }
@@ -101,8 +102,31 @@ async function latestVersion(baileys) {
 function wipeSession() { try { fs.rmSync(AUTH_DIR, { recursive: true, force: true }); } catch (_) {} }
 function scheduleReconnect(ms) {
   clearTimeout(reconnectTimer);
-  reconnectTimer = setTimeout(() => { start().catch(e => { status = 'hata'; lastError = String(e.message || e); }); }, ms);
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; start().catch(e => { status = 'hata'; lastError = String(e.message || e); }); }, ms);
 }
+/* Bağlantı kısa süre koptuysa (internet kesintisi, bilgisayar uykudan uyandı) mesaj hemen reddedilmez:
+   oturum varsa yeniden bağlanma hemen başlatılır ve bağlanana kadar beklenir (en çok sendWaitMs). QR bekleniyorsa beklenmez. */
+async function waitConnected(ms) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (sock && status === 'bağlı') return true;
+    if (status === 'qr' || !hasSession()) return false;
+    if (!sock && !starting) { clearTimeout(reconnectTimer); reconnectTimer = null; start().catch(() => {}); }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  return !!(sock && status === 'bağlı');
+}
+/* Bekçi: oturum varken bağlantı düşmüş ve yeniden deneme kurulmamışsa (ör. hata sonrası) dakikada bir yeniden bağlanır.
+   Bilgisayar uykudan uyanınca (saat sıçraması) "bağlı" görünen ama ölmüş bağlantı kapatılır, yenisi kurulur. */
+let lastTick = Date.now();
+const watchdog = setInterval(() => {
+  const now = Date.now(), slept = now - lastTick > 90000; lastTick = now;
+  try {
+    if (slept && sock && status === 'bağlı') { opts.log('WhatsApp: bilgisayar uykudan uyandı, bağlantı yenileniyor.'); try { sock.end(new Error('uykudan uyandı')); } catch (_) {} return; }
+    if (!sock && !starting && !reconnectTimer && status !== 'qr' && status !== 'kapalı' && hasSession()) start().catch(() => {});
+  } catch (_) {}
+}, 30000);
+if (watchdog.unref) watchdog.unref();
 
 function hasSession() { try { return fs.existsSync(path.join(AUTH_DIR, 'creds.json')); } catch (_) { return false; } }
 
@@ -188,7 +212,10 @@ function normPhone(p) {
 
 function send(phone, text) {
   const job = queue.then(async () => {
-    if (!sock || status !== 'bağlı') throw new Error('WhatsApp bağlı değil. Programda WhatsApp Ayarları → QR kodu okutun.');
+    if ((!sock || status !== 'bağlı') && !(opts.sendWaitMs && await waitConnected(opts.sendWaitMs))) {
+      if (status === 'qr' || !hasSession()) throw new Error('WhatsApp bağlı değil. Programda WhatsApp Ayarları → QR kodu okutun.');
+      throw new Error('WhatsApp bağlantısı koptu, yeniden bağlanıyor' + (lastError ? ' (' + lastError + ')' : '') + '. Biraz sonra tekrar Gönder\'e basın; düzelmezse köprü penceresini kapatıp açın.');
+    }
     const num = normPhone(phone);
     if (!num) throw new Error('Geçersiz telefon numarası');
     const msg = String(text || '').trim();

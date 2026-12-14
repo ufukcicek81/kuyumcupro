@@ -41,3 +41,18 @@ test('boşluksuz isim var, ödeme sözü yok: açıklama eksik', () => {
 test('riskli söz yine kırmızı uyarı verir', () => {
   assert.equal(check('AHMET YILMAZ BORÇ ' + tc).level, 'risk');
 });
+
+const consts2 = consts + src.match(/  const TR_FIRST_NAMES_V8=.*\n/)[0];
+const flatName = (customers) => new Function('state', consts2 + ['bankWatchCfgV7', 'bankNormV7', 'bankFlatSenderV8'].map(grab).join('\n') + '\nreturn bankFlatSenderV8;')({ customers });
+
+test('boşluksuz açıklamadan isim çıkarılır ve adlara bölünür', () => {
+  const f = flatName([]);
+  assert.equal(f('halilibrahimyıldırımaltınödemesieldenteslimaldım' + tc), 'HALİL İBRAHİM YILDIRIM');
+  assert.equal(f('mehmetdemiraltinodemesi'), 'MEHMET DEMİR');
+  assert.equal(f('xqzwvbnmkaltınödemesi'), '', 'tanınmayan harf dizisi isim sayılmaz');
+  assert.equal(f('AHMET YILMAZ ALTIN ÖDEMESİ'), '', 'boşluklu açıklama başka yoldan okunur');
+});
+
+test('boşluksuz isim kayıtlı cari adıyla eşleşirse cari adı kullanılır', () => {
+  assert.equal(flatName([{ name: 'AYŞE KAYA' }])('ayşekayaziynet'), 'AYŞE KAYA');
+});

@@ -2970,6 +2970,48 @@ test('Altın ürün seri barkod: kaydedince pencere ürün cinsi ve işçilik ko
   await p.context().close();
 });
 
+test('Tarih filtresi: fatura kayıtları ve kasa/banka hareketleri başlangıç-bitiş tarihine ve aramaya göre süzülür', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state;
+  const d = (n) => new Date(Date.now() - n * 86400e3).toISOString();
+  const day = (n) => { const x = new Date(Date.now() - n * 86400e3); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  st.invoiceRecords = [
+    { id: 'INV-A', kind: 'havale', period: st.activePeriod, date: d(0), saleDate: d(0), saleDocNo: 'HAVALE', customerName: 'BUGÜN MÜŞTERİ', amount: 1000, status: 'Taslak', manual: { receiver: { name: 'BUGÜN MÜŞTERİ' } } },
+    { id: 'INV-B', kind: 'havale', period: st.activePeriod, date: d(10), saleDate: d(10), saleDocNo: 'HAVALE', customerName: 'ESKİ MÜŞTERİ', amount: 2000, status: 'Taslak', manual: { receiver: { name: 'ESKİ MÜŞTERİ' } } }
+  ];
+  st.financeMoves = (st.financeMoves || []).concat([
+    { id: 'FM-A', period: st.activePeriod, date: d(0), direction: 'Giriş', type: 'Tahsilat', accountKind: 'Kasa', accountName: 'TL KASA', amount: 10, tlAmount: 10, description: 'FİLTRE-BUGÜN', user: 'Admin' },
+    { id: 'FM-B', period: st.activePeriod, date: d(10), direction: 'Giriş', type: 'Tahsilat', accountKind: 'Kasa', accountName: 'TL KASA', amount: 20, tlAmount: 20, description: 'FİLTRE-ESKİ', user: 'Admin' }
+  ]);
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  // Fatura kayıtları
+  await p.evaluate(() => document.querySelector('[data-route="invoices"],[data-go="invoices"]').click());
+  await p.click('[data-invoice-view="records"]');
+  await p.waitForSelector('[data-dfbar="invRecords"]');
+  const vis = (sel) => p.$$eval(sel, (rs) => rs.filter((r) => r.style.display !== 'none').map((r) => r.innerText));
+  assert.equal((await vis('[data-invoice-row]')).length, 2);
+  await p.fill('[data-dfbar="invRecords"] [data-df="from"]', day(1));
+  let rows = await vis('[data-invoice-row]');
+  assert.equal(rows.length, 1); assert.match(rows[0], /BUGÜN MÜŞTERİ/);
+  await p.click('[data-dfbar="invRecords"] [data-df="clear"]');
+  await p.fill('[data-dfbar="invRecords"] [data-df="q"]', 'eski');
+  rows = await vis('[data-invoice-row]');
+  assert.equal(rows.length, 1); assert.match(rows[0], /ESKİ MÜŞTERİ/);
+  // Kasa / Banka hareketleri
+  await p.evaluate(() => document.querySelector('[data-route="finance"],[data-go="finance"]').click());
+  await p.waitForSelector('[data-dfbar="finMoves"]');
+  await p.fill('[data-dfbar="finMoves"] [data-df="q"]', 'filtre');
+  assert.equal((await vis('[data-df-day]')).length, 2);
+  await p.fill('[data-dfbar="finMoves"] [data-df="to"]', day(5));
+  rows = await vis('[data-df-day]');
+  assert.equal(rows.length, 1); assert.match(rows[0], /FİLTRE-ESKİ/);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('ALTIN STOKLARI: stoğu olmayan açık stok ve hurda kartları listede görünmez', async () => {
   const fb = createFakeFirebase();
   let p = await newDevice(browser, appUrl, fb);
@@ -4050,6 +4092,94 @@ test('tamir: kayıtlı tamirde telefon düzeltilip GÜNCELLE denince kaydedilir'
   assert.equal(fb.db.state.repairs[0].phone, '0555 000 00 99');
   await p.click('[data-repair-edit]'); await p.waitForSelector('#repPhone');
   assert.equal(await p.inputValue('#repPhone'), '0555 000 00 99', 'yeniden açınca düzeltilmiş telefon gelmeli');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('tamir: bir fişe birden fazla ürün eklenir; fişte, listede ve düzeltmede hepsi görünür, ürün kaldırılabilir', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st = fb.db.state; st.settings = st.settings || {}; st.settings.receiptPrinter = { ...(st.settings.receiptPrinter || {}), mode: 'browser' }; fb.db.state = st;
+  await p.context().close(); p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { window.__printed = ''; window.open = () => ({ document: { open() {}, write(h) { window.__printed += h; }, close() {} }, focus() {}, print() {}, close() {} }); });
+  await p.evaluate(() => document.querySelector('[data-route="repairs"],[data-go="repairs"]').click());
+  await p.click('#newRepair'); await p.waitForSelector('#repCustomer');
+  await p.fill('#repCustomer', 'ÇOK ÜRÜNLÜ MÜŞTERİ'); await p.fill('#repPhone', '0555 000 00 02');
+  await p.fill('#repItem', 'YÜZÜK'); await p.fill('#repRequest', 'Küçültme');
+  await p.click('#repAddItem'); await p.click('#repAddItem');
+  const blocks = await p.$$('#repExtraItems [data-rep-extra]');
+  assert.equal(blocks.length, 2);
+  await p.fill('#repExtraItems [data-rep-extra]:nth-child(1) [data-rx="itemType"]', 'KOLYE');
+  await p.fill('#repExtraItems [data-rep-extra]:nth-child(1) [data-rx="repairRequest"]', 'Kilit değişimi');
+  await p.fill('#repExtraItems [data-rep-extra]:nth-child(2) [data-rx="itemType"]', 'SAAT');
+  await p.fill('#repExtraItems [data-rep-extra]:nth-child(2) [data-rx="repairRequest"]', 'Pil');
+  await p.$eval('#repAutoPrint', (e) => { e.checked = true; });
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && !((fb.db.state.repairs || [])[0]?.extraItems || []).length; i++) await p.waitForTimeout(250);
+  const r = fb.db.state.repairs[0];
+  assert.deepEqual(r.extraItems.map((x) => x.itemType), ['KOLYE', 'SAAT']);
+  for (let i = 0; i < 20 && !(await p.evaluate(() => window.__printed)); i++) await p.waitForTimeout(250);
+  const printed = await p.evaluate(() => window.__printed);
+  assert.match(printed, /ÜRÜN 1 \/ 3/); assert.match(printed, /KOLYE/); assert.match(printed, /Pil/);
+  if (await p.$('#modalCancel')) { await p.click('#modalCancel'); await p.waitForTimeout(300); }
+  const row = await p.innerText('[data-repair-row]');
+  assert.match(row, /KOLYE, SAAT/); assert.match(row, /Küçültme, Kilit değişimi, Pil/);
+  // Düzelt: ürünler gelir, biri kaldırılır
+  await p.click('[data-repair-edit]'); await p.waitForSelector('#repExtraItems');
+  assert.equal((await p.$$('#repExtraItems [data-rep-extra]')).length, 2);
+  await p.click('#repExtraItems [data-rep-extra]:nth-child(1) [data-rep-extra-del]');
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && (fb.db.state.repairs[0].extraItems || []).length !== 1; i++) await p.waitForTimeout(250);
+  assert.deepEqual(fb.db.state.repairs[0].extraItems.map((x) => x.itemType), ['SAAT']);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('Sipariş fişi: müşteri carisi açılır, fiyat HAS, fiş yazdırılır, kapora Cari Hesap İşlemleri penceresiyle cariye işlenir', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st = fb.db.state; st.settings = st.settings || {}; st.settings.receiptPrinter = { ...(st.settings.receiptPrinter || {}), mode: 'browser' }; fb.db.state = st;
+  await p.context().close(); p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { window.__printed = ''; window.open = () => ({ document: { open() {}, write(h) { window.__printed += h; }, close() {} }, focus() {}, print() {}, close() {} }); });
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); (document.querySelector('[data-route="orders"],[data-go="orders"]') || document.querySelector('[data-route="dashboard"]')).click(); });
+  if (!(await p.$('#newOrder'))) await p.evaluate(() => { const l = [...document.querySelectorAll('[data-route],[data-go]')].find((e) => (e.dataset.route || e.dataset.go) === 'orders'); l && l.click(); });
+  await p.waitForSelector('#newOrder');
+  await p.click('#newOrder'); await p.waitForSelector('#ordCustomer');
+  await p.fill('#ordCustomer', 'Sipariş Deneme Müşteri'); await p.fill('#ordPhone', '0555 000 00 03');
+  await p.fill('#ordItem', 'BİLEZİK'); await p.fill('#ordKarat', '22'); await p.fill('#ordGram', '20');
+  await p.fill('#ordPrice', '21,5'); await p.fill('#ordDeposit', '5000');
+  assert.equal(await p.inputValue('#ordPriceUnit'), 'HAS'); assert.equal(await p.inputValue('#ordDepositUnit'), 'TL');
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && !(fb.db.state.ordersV8 || []).length; i++) await p.waitForTimeout(250);
+  const o = fb.db.state.ordersV8[0];
+  assert.match(o.docNo, /^SPR-\d{4}-000001$/);
+  assert.equal(o.price, 21.5); assert.equal(o.priceUnit, 'HAS'); assert.equal(o.deposit, 5000);
+  const c = fb.db.state.customers.find((x) => x.id === o.customerId);
+  assert.ok(c, 'müşteri carisi açılmalı'); assert.equal(c.name, 'SİPARİŞ DENEME MÜŞTERİ'); assert.equal(c.type, 'Müşteri');
+  for (let i = 0; i < 20 && !(await p.evaluate(() => window.__printed)); i++) await p.waitForTimeout(250);
+  const printed = await p.evaluate(() => window.__printed);
+  assert.match(printed, /SİPARİŞ FİŞİ/); assert.match(printed, /BİLEZİK/); assert.match(printed, /21,5|21\.5/);
+  // Kapora için Cari Hesap İşlemleri penceresi doldurulmuş açılır
+  await p.waitForSelector('#cmType', { timeout: 5000 });
+  assert.equal(await p.inputValue('#cmType'), 'NT');
+  assert.match(await p.inputValue('#cmAmount'), /^5\.?000/);
+  assert.match(await p.inputValue('#cmDesc'), /Sipariş kaporası SPR-/);
+  await p.click('#modalConfirm');
+  await p.waitForSelector('#cariSummarySave'); await p.click('#cariSummarySave');
+  for (let i = 0; i < 40 && !(fb.db.state.customerMoves || []).some((m) => m.customerId === o.customerId); i++) await p.waitForTimeout(250);
+  const mv = fb.db.state.customerMoves.find((m) => m.customerId === o.customerId);
+  assert.ok(mv, 'kapora cari harekete işlenmeli');
+  assert.ok(Math.abs(Number(fb.db.state.customers.find((x) => x.id === o.customerId).tlBalance) + 5000) < 0.01 || Math.abs(Number(fb.db.state.customers.find((x) => x.id === o.customerId).tlBalance) - 5000) < 0.01, 'cari TL bakiyesi 5.000 oynamalı');
+  if (await p.$('#modalCancel')) { await p.click('#modalCancel'); await p.waitForTimeout(300); }
+  const row = await p.innerText('#ordersTable');
+  assert.match(row, /✓ cari/, 'kapora işlendi görünmeli');
+  assert.match(row, /SİPARİŞ DENEME MÜŞTERİ/); assert.match(row, /21,5\d* HAS|21\.5\d* HAS/);
+  // Durum değişir
+  await p.selectOption('[data-order-status]', 'Hazır');
+  for (let i = 0; i < 40 && fb.db.state.ordersV8[0].status !== 'Hazır'; i++) await p.waitForTimeout(250);
+  assert.equal(fb.db.state.ordersV8[0].status, 'Hazır');
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
