@@ -3117,6 +3117,7 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
   function saleCustomerCandidates(type=saleDraft.customerType||'Tümü'){
     const t=String(type||'Tümü');
     return (state.customers||[]).filter(c=>{
+      if(c.hiddenV8)return false;
       if(c.id==='CASH')return t==='Tümü'||t==='Müşteri';
       if(!['Müşteri','Toptancı','Özel'].includes(c.type))return false;
       return t==='Tümü'||c.type===t;
@@ -5064,7 +5065,7 @@ function stockSummaryView(){
   }
   function customerCardsView(){
     const types=['Tümü','Müşteri','Toptancı','Banka','Özel'];
-    const analyzed=(state.customers||[]).map(c=>({c,b:cariBalanceBreakdownV674(c)}));
+    const analyzed=(state.customers||[]).filter(c=>!c.hiddenV8).map(c=>({c,b:cariBalanceBreakdownV674(c)}));
     const legacyCount=analyzed.filter(x=>x.b.sourceStatus==='legacy').length,unknownCount=analyzed.filter(x=>x.b.sourceStatus==='unknown').length,currentCount=analyzed.filter(x=>x.b.sourceStatus==='current').length;
     return `<div class="card" style="margin-top:14px"><div class="section-head"><h3>Cari Çağır</h3><span id="cariCardCount">${state.customers.length} cari</span></div><div class="filter-panel" style="grid-template-columns:minmax(260px,1.2fr) minmax(150px,.55fr) minmax(190px,.7fr) auto"><input id="cariCardSearch" class="input" autocomplete="off" placeholder="Cari / toptancı adı, hesap kodu, telefon veya tür ara"><select id="cariBalanceFilter" class="select"><option value="">Tüm Bakiyeler</option><option value="debt">Borçlu</option><option value="credit">Alacaklı</option><option value="mixed">Karışık Borç/Alacak</option><option value="zero">Bakiyesiz</option></select><select id="cariSourceFilter" class="select"><option value="">Tüm Bakiye Kaynakları</option><option value="unknown">Kaynağı Belirsiz Eski</option><option value="legacy">Devir / Açılış</option><option value="current">Sadece Güncel İşlem</option><option value="finance">Finans Bağlı</option><option value="clean">Bakiyesiz</option></select><button class="btn btn-outline" id="cariCardClear">Filtreleri Temizle</button></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${types.map(t=>`<button class="btn ${cariTypeFilter===t?'btn-primary':'btn-outline'}" data-cari-type-filter="${t}">${t}</button>`).join('')}</div>${unknownCount?`<div class="notice" style="margin-top:10px"><span class="badge red">${unknownCount} cari</span> kaynağı belirsiz eski bakiye taşıyor (hareketlerle açıklanamayan bakiye). "Tüm Bakiye Kaynakları" listesinden seçip inceleyebilirsiniz.</div>`:''}</div>
     <div class="grid grid-3" id="cariCardGrid" style="margin-top:14px">${analyzed.map(({c,b})=>{const displayTl=cariDisplayTlBalance(c);const other=Object.entries(c.otherBalances||{}).filter(([,v])=>Math.abs(Number(v||0))>0.000001).map(([u,v])=>`<div class="summary-row"><span>${esc(u)} Bakiye</span><strong>${qty(Math.abs(v))} ${esc(u)} ${v>0?'Borç':'Alacak'}</strong></div>`).join('');const search=[c.name,c.code,c.phone,c.mobile,c.type,c.email].filter(Boolean).join(' ').toLocaleLowerCase('tr-TR');const sourceBadge=b.sourceStatus==='unknown'?'red':b.sourceStatus==='legacy'?'gold':b.sourceStatus==='current'?'green':'blue';return `<div class="card" data-cari-card="${c.id}" data-cari-type="${esc(c.type||'')}" data-cari-search="${esc(search)}" data-cari-balance="${b.balanceStatus}" data-cari-source="${b.sourceStatus}"><div class="section-head"><h3>${esc(c.name)}</h3><span class="badge ${c.type==='Toptancı'?'gold':'blue'}">${esc(c.type)}</span></div>${c.code?`<div class="muted" style="margin-bottom:8px">Hesap Kodu: <strong>${esc(c.code)}</strong></div>`:''}<div style="margin-bottom:8px"><span class="badge ${sourceBadge}">${esc(b.sourceLabel)}</span></div><div class="summary-row"><span>${c.type==='Banka'?'Banka Bakiyesi':'TL Bakiye'}</span><strong class="${c.type==='Banka'?'positive':displayTl>0?'negative':displayTl<0?'positive':''}">${money(Math.abs(displayTl))} ${c.type==='Banka'?'TL':displayTl>0?'Borç':displayTl<0?'Alacak':''}</strong></div><div class="summary-row"><span>HAS Bakiye</span><strong class="${c.hasBalance<0?'positive':c.hasBalance>0?'negative':''}">${qty(Math.abs(c.hasBalance))} HAS ${c.hasBalance<0?'Alacak':c.hasBalance>0?'Borç':''}</strong></div>${other}${c.type!=='Banka'?`<div class="summary-row"><span>Eski / Devir</span><strong>${esc(cariBalanceMapTextV674(b.legacy))}</strong></div><div class="summary-row"><span>Güncel İşlemler</span><strong>${esc(cariBalanceMapTextV674(b.recent))}</strong></div>`:'' }<div style="display:flex;gap:8px;margin-top:14px"><button class="btn grow" data-cari-move="${c.id}">Cari İşlem</button><button class="btn btn-outline" data-cari-detail="${c.id}">Ekstre</button><button class="btn btn-outline" data-cari-wa="${c.id}" title="WhatsApp mesajı">WhatsApp</button><button class="btn btn-outline" data-cari-edit="${c.id}" title="Cari kartını düzenle">✎</button></div></div>`}).join('')}</div>`;
@@ -5941,6 +5942,50 @@ function stockSummaryView(){
     const upd=()=>{const t=Number(document.getElementById('beqTarget')?.value),el=document.querySelector('#beqDiff strong');if(!el)return;el.textContent=document.getElementById('beqTarget')?.value&&Number.isFinite(t)?`${qty(t-d.remaining)} HAS`:'—';};
     document.getElementById('beqTarget')?.addEventListener('input',upd);upd();
   }
+  /* === GİZLİ PATRON HESABI (V8) ===
+     Kasadan nakit TL alma / kasaya iade, bilançoyu değiştirmeden: kasa azalır, gizli PATRON carisinin TL alacağı aynı tutarda artar.
+     Pencere yalnız Ctrl+Shift+K ile açılır; PATRON carisi cari listelerinde görünmez. Kasa hareketlerinde çıkış kayıtlı kalır (sayım tutsun). */
+  function patronAccountV8(create){
+    let c=(state.customers||[]).find(x=>x.sysKeyV7==='patronV8');
+    if(!c&&create){c={id:'SYS-PATRON',code:'PTR-'+Date.now().toString(36),name:'PATRON',type:'Özel',accountingNature:'Nötr',phone:'',email:'',address:'',tlBalance:0,hasBalance:0,otherBalances:{},openingBalances:{}};state.customers.push(c);}
+    if(c){c.sysKeyV7='patronV8';c.hiddenV8=true;if(!c.balanceGroupV7)c.balanceGroupV7='OZEL';}
+    return c;
+  }
+  function patronPostV8(mode,accountKey,amount,desc){
+    const c=patronAccountV8(true),code=mode==='iade'?'NT':'NO',def=CARI_MOVE_TYPES.find(x=>x.code===code);
+    const a=accountByKey(accountKey);if(!a.account)return 'Kasa seçin';
+    if(String(a.account.currency||'TL').toUpperCase()!=='TL')return 'TL kasası seçin';
+    if(mode!=='iade'&&Number(a.account.balance||0)<amount-1e-6&&!confirm(`${a.name} bakiyesi ${money(a.account.balance)}. Yine de ${money(amount)} alınsın mı?`))return 'İptal edildi';
+    const debit=code==='NO'?amount:0,credit=code==='NT'?amount:0,text=desc||(mode==='iade'?'Kasaya iade':'Kasadan nakit');
+    const move={id:uid('CM'),customerId:c.id,period:state.activePeriod,date:now(),code,type:cariMoveLabel(def),unit:'TL',debit,credit,description:text,userDescription:text,user:session.name,sourceType:'cariManual',sourceDocNo:nextCariDocNo(code),sourceUnit:'TL',sourceAmount:amount,sourceRate:1,counterEnabled:false,counterUnit:'TL',counterAmount:amount,counterRate:1,hiddenV8:true};
+    applyCariBalance(c,'TL',debit,credit);state.customerMoves.unshift(move);
+    const fm=createFinanceForCariMove({move,customer:c,def,accountKey,amount,unit:'TL',description:text});
+    if(!fm){applyCariBalance(c,'TL',credit,debit);state.customerMoves=state.customerMoves.filter(x=>x.id!==move.id);return 'Kasa hareketi oluşturulamadı';}
+    audit(`${a.name}: ${mode==='iade'?'kasaya iade':'kasadan nakit'} ${money(amount)}`,'Kasa');save();
+    return '';
+  }
+  function openPatronCashV8(){
+    if(!session)return;
+    if(!v5Guard('canManageDefinitions','Bu işlem için yönetici yetkisi gerekir'))return;
+    const c=patronAccountV8(false),bal=Number(c?.tlBalance||0);
+    const cashes=(state.cashAccounts||[]).filter(x=>String(x.currency||'TL').toUpperCase()==='TL');
+    const recent=c?(state.customerMoves||[]).filter(m=>m.customerId===c.id).slice(0,8):[];
+    modal('Kasadan Nakit (gizli)',`<div class="notice">Kasadan alınan para <b>PATRON</b> hesabına yazılır; <b>bilanço değişmez</b>. Kasaya geri konunca "Kasaya İade" seçin.<br>PATRON hesabında: <b>${money(bal)}</b></div>
+      <div class="form-grid" style="margin-top:10px">
+        <div class="labelled"><label>İşlem</label><select id="ptMode" class="select"><option value="al">Kasadan Al</option><option value="iade">Kasaya İade</option></select></div>
+        <div class="labelled"><label>Kasa</label><select id="ptKasa" class="select">${cashes.map(x=>`<option value="Kasa:${esc(x.id)}">${esc(x.name)} · ${money(x.balance)}</option>`).join('')}</select></div>
+        <div class="labelled"><label>Tutar (TL)</label><input id="ptAmount" class="input" inputmode="decimal" autocomplete="off"></div>
+        <div class="labelled"><label>Açıklama</label><input id="ptDesc" class="input" placeholder="İsteğe bağlı"></div>
+      </div>
+      ${recent.length?`<div class="table-wrap" style="margin-top:10px"><table class="table"><thead><tr><th>Tarih</th><th>İşlem</th><th class="num">Tutar</th><th>Açıklama</th></tr></thead><tbody>${recent.map(m=>`<tr><td>${trDate(m.date)}</td><td>${m.code==='NO'?'Kasadan Al':'Kasaya İade'}</td><td class="num">${money(m.debit||m.credit)}</td><td>${esc(m.description||'')}</td></tr>`).join('')}</tbody></table></div>`:''}`,()=>{
+      const rawAmt=String(document.getElementById('ptAmount').value||'').trim(),amount=/^\d{1,3}(\.\d{3})+$/.test(rawAmt)?Number(rawAmt.replace(/\./g,'')):parseTrNumber(rawAmt);/* 1.500 = bin beş yüz */if(!(amount>0))return toast('Tutar girin','err');
+      const mode=document.getElementById('ptMode').value,err=patronPostV8(mode,document.getElementById('ptKasa').value,amount,document.getElementById('ptDesc').value.trim());
+      if(err)return toast(err,'err');
+      closeModal();render();toast(mode==='iade'?`${money(amount)} kasaya iade edildi`:`${money(amount)} kasadan alındı`);
+    },'KAYDET');
+    setTimeout(()=>document.getElementById('ptAmount')?.focus(),50);
+  }
+  document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.shiftKey&&!e.altKey&&String(e.key).toUpperCase()==='K'&&session&&!document.getElementById('modalRoot')){e.preventDefault();openPatronCashV8();}});
   /* Bilanço ekranındaki gizli menü (Kalan Sermaye satırına üç tık ya da Ctrl+Shift+E). */
   function openBalanceEqMenuV8(){
     if(!document.getElementById('balResult'))return;
@@ -12575,7 +12620,7 @@ function stockSummaryView(){
   function openOrderFormV8(id){
     const old=id?ordersV8().find(o=>o.id===id):null;
     const x=old?clone(old):{id:uid('SPR'),docNo:nextOrderNoV8(),period:state.activePeriod,createdAt:now(),customerId:'',customerName:'',phone:'',itemType:'',karat:'',gram:'',size:'',model:'',price:'',priceUnit:'HAS',deposit:'',depositUnit:'TL',dueDate:'',status:'Sipariş Alındı',note:'',createdBy:session.name};
-    const custOpts=(state.customers||[]).filter(c=>c.id!=='CASH').map(c=>`<option value="${esc(c.name)}">${esc(c.phone||c.mobile||c.type||'')}</option>`).join('');
+    const custOpts=(state.customers||[]).filter(c=>c.id!=='CASH'&&!c.hiddenV8).map(c=>`<option value="${esc(c.name)}">${esc(c.phone||c.mobile||c.type||'')}</option>`).join('');
     const unitSel=(id,v,list)=>`<select id="${id}" class="select">${list.map(u=>`<option ${u===v?'selected':''}>${u}</option>`).join('')}</select>`;
     const html=`<div class="form-grid">
       <div class="labelled"><label>Fiş No</label><input class="input" value="${esc(x.docNo)}" readonly></div>
