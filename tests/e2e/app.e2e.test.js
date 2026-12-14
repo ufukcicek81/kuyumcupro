@@ -4143,8 +4143,11 @@ test('Sipariş fişi: müşteri carisi açılır, fiyat HAS, fiş yazdırılır,
   const st = fb.db.state; st.settings = st.settings || {}; st.settings.receiptPrinter = { ...(st.settings.receiptPrinter || {}), mode: 'browser' }; fb.db.state = st;
   await p.context().close(); p = await newDevice(browser, appUrl, fb);
   await p.evaluate(() => { window.__printed = ''; window.open = () => ({ document: { open() {}, write(h) { window.__printed += h; }, close() {} }, focus() {}, print() {}, close() {} }); });
-  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); (document.querySelector('[data-route="orders"],[data-go="orders"]') || document.querySelector('[data-route="dashboard"]')).click(); });
-  if (!(await p.$('#newOrder'))) await p.evaluate(() => { const l = [...document.querySelectorAll('[data-route],[data-go]')].find((e) => (e.dataset.route || e.dataset.go) === 'orders'); l && l.click(); });
+  // Ana Menü'de "Sipariş Fişleri" kutucuğu var
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-route="dashboard"],[data-go="dashboard"]')?.click(); });
+  await p.waitForSelector('.home-tile[data-go="orders"]');
+  assert.match(await p.innerText('.home-tile[data-go="orders"]'), /Sipariş Fişleri/);
+  await p.evaluate(() => document.querySelector('.home-tile[data-go="orders"]').click());
   await p.waitForSelector('#newOrder');
   await p.click('#newOrder'); await p.waitForSelector('#ordCustomer');
   await p.fill('#ordCustomer', 'Sipariş Deneme Müşteri'); await p.fill('#ordPhone', '0555 000 00 03');
