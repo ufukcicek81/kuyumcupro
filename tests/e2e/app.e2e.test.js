@@ -1175,6 +1175,39 @@ test('MASAK: eşik üstü satışta kimlik ve sorgu uyarısı; seçilen kimlik v
   await p.context().close();
 });
 
+test('satış sonrası "Fatura kesilsin mi?" sorulur: Evet fatura taslağını açar; "Bir daha sorma" bu cihazda kapatır', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => localStorage.setItem('asil_invoice_ask_v8', '1'));
+  const sell = async () => {
+    await p.evaluate(() => document.querySelector('[data-go="sales"],[data-route="sales"]').click());
+    for (let i = 0; i < 3; i++) {
+      await p.fill('#saleProductSearch', '22'); await p.waitForTimeout(300); await p.press('#saleProductSearch', 'Enter');
+      if (await p.waitForSelector('#saleEntryPrice:not([disabled])', { timeout: 5000 }).catch(() => null)) break;
+    }
+    await p.waitForTimeout(300);
+    await p.fill('#saleEntryPayable', '5000'); await p.click('#saleAddUnified'); await p.waitForTimeout(400);
+    await p.click('[data-pay="Nakit"]'); await p.click('#modalConfirm'); await p.waitForTimeout(300);
+    await p.selectOption('#salePerson', { index: 1 });
+    await p.click('#finalizeSale'); await p.click('#modalConfirm');
+  };
+  await sell();
+  await p.waitForFunction(() => /Fatura kesilsin mi\?/.test(document.getElementById('modalRoot')?.innerText || ''), null, { timeout: 8000 });
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && !(fb.db.state.invoiceRecords || []).some((r) => r.saleId); i++) await p.waitForTimeout(250);
+  assert.ok(fb.db.state.invoiceRecords.some((r) => r.saleId), 'Evet deyince fatura taslağı oluşmalı');
+  if (await p.$('#modalRoot')) { await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
+  if (await p.$('#modalCancel')) { await p.click('#modalCancel'); await p.waitForTimeout(300); }
+  // İkinci satış: "Bir daha sorma" işaretlenip Hayır
+  await sell();
+  await p.waitForFunction(() => /Fatura kesilsin mi\?/.test(document.getElementById('modalRoot')?.innerText || ''), null, { timeout: 8000 });
+  await p.check('#invAskNever'); await p.click('#modalCancel');
+  assert.equal(await p.evaluate(() => localStorage.getItem('asil_invoice_ask_v8')), '0');
+  assert.equal(fb.db.state.invoiceRecords.filter((r) => r.saleId).length, 1, 'Hayır deyince fatura açılmamalı');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('fatura taslağı: altın bedeli, işçilik ve yalnız işçilikten KDV ayrılır; entegratöre ayrıntılı gider', async () => {
   const p = await newDevice(browser, appUrl, createFakeFirebase());
   let sent = null;
