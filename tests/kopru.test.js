@@ -346,3 +346,36 @@ test('e-Fatura etiketi elle verilirse GetTaxPayer sorgulanmadan e-Fatura gönder
     assert.match(send.body, /1234567805/);
   } finally { global.fetch = realFetch; }
 });
+
+test('fatura: programın verdiği ETTN kullanılır; tekrar gönderimde İşNet\'te varsa yeniden gönderilmez (çift fatura yok)', async () => {
+  const E = '0F8FAD5B-D9CB-469F-A165-70867728950E';
+  assert.strictEqual(k.buildInvoice({ ...payload(), ettn: E.toLowerCase() }, 'EARSIV', '').ettn, E);
+  // İlk gönderim: ETTN programdan
+  let calls = fakeFetch(name => name === 'SendArchiveInvoice'
+    ? `<r><a:Result>Success</a:Result><a:ArchiveInvoiceNumber>YEK7</a:ArchiveInvoiceNumber><a:Ettn>${E}</a:Ettn></r>`
+    : '<r><a:Result>Success</a:Result></r>');
+  await k.createInvoice(cfg, { ...payload(), documentType: 'EARSIV', ettn: E });
+  assert.match(calls.find(c => c.name === 'SendArchiveInvoice').body, new RegExp(`<a:ETTN>${E}</a:ETTN>`));
+  // Tekrar: İşNet'te zaten var → Send çağrılmaz
+  calls = fakeFetch(name => name === 'SearchArchiveInvoice'
+    ? `<r><a:Result>Success</a:Result><a:ArchiveInvoices><a:ArchiveInvoice><a:ArchiveInvoiceNumber>YEK7</a:ArchiveInvoiceNumber><a:Ettn>${E}</a:Ettn></a:ArchiveInvoice></a:ArchiveInvoices></r>`
+    : '<r><a:Result>Success</a:Result></r>');
+  const out = await k.createInvoice(cfg, { ...payload(), documentType: 'EARSIV', ettn: E, retry: true });
+  assert.deepStrictEqual([out.ok, out.invoiceNo, out.recovered], [true, 'YEK7', true]);
+  assert.ok(!calls.some(c => c.name === 'SendArchiveInvoice'), 'tekrar gönderilmemeli');
+});
+
+test('fatura: gönderimde zaman aşımı olursa ETTN ile kontrol edilir; oluşmuşsa başarı, oluşmamışsa anlaşılır hata', async () => {
+  const E = '1B9D6BCD-BBFD-4B2D-9B5D-AB8DFBBD4BED';
+  let created = true;
+  global.fetch = async (url, opt) => {
+    const name = /IInvoiceService\/(\w+)/.exec(opt.headers.SOAPAction)[1];
+    if (name === 'SendArchiveInvoice') { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
+    if (name === 'SearchArchiveInvoice') return { ok: true, status: 200, text: async () => created ? `<r><a:Result>Success</a:Result><a:ArchiveInvoiceNumber>YEK8</a:ArchiveInvoiceNumber><a:Ettn>${E}</a:Ettn></r>` : '<r><a:Result>Success</a:Result><a:ArchiveInvoices/></r>' };
+    return { ok: true, status: 200, text: async () => '<r><a:Result>Success</a:Result></r>' };
+  };
+  const out = await k.createInvoice(cfg, { ...payload(), documentType: 'EARSIV', ettn: E });
+  assert.deepStrictEqual([out.ok, out.invoiceNo, out.recovered], [true, 'YEK8', true]);
+  created = false;
+  await assert.rejects(k.createInvoice(cfg, { ...payload(), documentType: 'EARSIV', ettn: E }), /zaman aşımı[\s\S]*iki kez kesilmez/);
+});
