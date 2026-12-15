@@ -18,7 +18,7 @@ const ENDPOINTS = {
   live: 'https://einvoiceservice.isnet.net.tr'
 };
 const TEST_VKN = '4810173324';
-const VERSION = '2.2';
+const VERSION = '2.3';
 // WhatsApp modülü yoksa (eski güncelleme) köprü yine çalışsın; yalnız WhatsApp kapalı olur.
 let wa;
 try { wa = require('./whatsapp'); } catch (e) {
@@ -166,13 +166,13 @@ function toXml(obj, prefix = 'a') {
 }
 const listOf = (name, items, primitive = false) => ({ __list: name, items, primitive });
 
-async function soapCall(cfg, service, op, requestObj) {
+async function soapCall(cfg, service, op, requestObj, timeoutMs) {
   const svc = service === 'address' ? 'AddressBookService/ServiceContract/AddressBookService.svc' : 'InvoiceService/ServiceContract/InvoiceService.svc';
   const iface = service === 'address' ? 'IAddressBookService' : 'IInvoiceService';
   const inner = requestObj === undefined ? '' : `<request xmlns:a="${NS_MODEL}" xmlns:b="${NS_ARR}">${toXml(requestObj)}</request>`;
   const body = `<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><${op} xmlns="http://tempuri.org/">${inner}</${op}></s:Body></s:Envelope>`;
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 60000);
+  const t = setTimeout(() => ctl.abort(), timeoutMs || 60000);
   let res, text;
   try {
     res = await fetch(`${cfg.baseUrl}/${svc}`, {
@@ -320,7 +320,8 @@ function buildInvoice(p, documentType, inboxTag) {
   if (specialCode && exemptCode) throw new Error('Özel matrah ve istisna satırları aynı faturada olamaz; ayrı fatura kesin');
   const invoiceType = specialCode ? 'OZELMATRAH' : exemptCode ? 'ISTISNA' : 'SATIS';
   const notes = [p.sale && p.sale.note, p.sale && p.sale.docNo ? `Belge: ${p.sale.docNo}` : ''].filter(Boolean);
-  const ettn = crypto.randomUUID().toUpperCase();
+  // Program her fatura kaydı için ETTN'yi bir kez üretip saklar: tekrar gönderimde aynı ETTN kullanılır, çift fatura oluşmaz.
+  const ettn = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(p.ettn || '')) ? String(p.ettn).toUpperCase() : crypto.randomUUID().toUpperCase();
   const sourceCode = String((p.sale && (p.sale.id || p.sale.docNo)) || ettn).slice(0, 60);
 
   const common = {
@@ -355,6 +356,21 @@ function buildInvoice(p, documentType, inboxTag) {
   return { ettn, invoiceType, invoice: { ...common, ExternalArchiveInvoiceCode: sourceCode, InvoiceDetails: listOf('ArchiveInvoiceDetail', details), SendMailAutomatically: rc.email ? 'true' : 'false' } };
 }
 
+/* Bu ETTN ile İşNet'te fatura var mı? Varsa numarasını döner; yoksa / sorgu olmazsa null. */
+async function existingInvoice(cfg, ettn, documentType) {
+  if (!ettn) return null;
+  const base = { CompanyTaxCode: cfg.vkn, Ettn: ettn, PagingRequest: { PageNumber: '1', RecordsPerPage: '1' } };
+  try {
+    const x = documentType === 'EFATURA'
+      ? await soapCall(cfg, 'invoice', 'SearchInvoice', { ...base, InvoiceDirection: 'Outgoing' })
+      : await soapCall(cfg, 'invoice', 'SearchArchiveInvoice', base);
+    if (tag(x, 'Result') && tag(x, 'Result') !== 'Success') return null;
+    const no = tag(x, 'ArchiveInvoiceNumber') || tag(x, 'InvoiceNumber');
+    const found = tags(x, 'Ettn').some((e) => e.toUpperCase() === String(ettn).toUpperCase());
+    return no || found ? { invoiceNo: no } : null;
+  } catch (_) { return null; }
+}
+const SEND_TIMEOUT_MS = 120000;
 async function createInvoice(cfg, p) {
   if (!cfg.vkn) throw new Error('Köprüde firma VKN ayarlı değil (asil-kopru.json → vkn)');
   const issuerVkn = String((p.issuer && p.issuer.vkn) || '').replace(/\D/g, '');
@@ -372,19 +388,32 @@ async function createInvoice(cfg, p) {
   if (documentType === 'EFATURA' && !inbox) throw new Error('Alıcı e-Fatura mükellefi değil; e-Arşiv seçin');
 
   const built = buildInvoice(p, documentType, inbox);
-  let x, number = '', ettn = built.ettn;
-  if (documentType === 'EFATURA') {
-    x = await soapCall(cfg, 'invoice', 'SendInvoice', { CompanyTaxCode: cfg.vkn, Invoices: listOf('Invoice', [built.invoice]) });
-    checkResult(x);
-    number = tag(x, 'InvoiceNumber'); ettn = tag(x, 'Ettn') || ettn;
-  } else {
-    x = await soapCall(cfg, 'invoice', 'SendArchiveInvoice', { ArchiveInvoices: listOf('ArchiveInvoice', [built.invoice]), CompanyTaxCode: cfg.vkn });
-    checkResult(x);
-    number = tag(x, 'ArchiveInvoiceNumber'); ettn = tag(x, 'Ettn') || ettn;
+  let x, number = '', ettn = built.ettn, recovered = false;
+  // Tekrar gönderim (önceki deneme zaman aşımı / hata verdi): önce bu ETTN ile fatura oluşmuş mu bakılır; oluşmuşsa yeniden gönderilmez.
+  const prior = p.retry ? await existingInvoice(cfg, ettn, documentType) : null;
+  if (prior) { number = prior.invoiceNo; recovered = true; }
+  else {
+    try {
+      if (documentType === 'EFATURA') {
+        x = await soapCall(cfg, 'invoice', 'SendInvoice', { CompanyTaxCode: cfg.vkn, Invoices: listOf('Invoice', [built.invoice]) }, SEND_TIMEOUT_MS);
+        checkResult(x);
+        number = tag(x, 'InvoiceNumber'); ettn = tag(x, 'Ettn') || ettn;
+      } else {
+        x = await soapCall(cfg, 'invoice', 'SendArchiveInvoice', { ArchiveInvoices: listOf('ArchiveInvoice', [built.invoice]), CompanyTaxCode: cfg.vkn }, SEND_TIMEOUT_MS);
+        checkResult(x);
+        number = tag(x, 'ArchiveInvoiceNumber'); ettn = tag(x, 'Ettn') || ettn;
+      }
+    } catch (e) {
+      // Zaman aşımı: fatura İşNet'te oluşmuş olabilir; bir kez kontrol edilir.
+      if (e.name !== 'AbortError') throw e;
+      const late = await existingInvoice(cfg, ettn, documentType);
+      if (!late) { const err = new Error('İşNet zaman aşımı. Fatura oluşmuş olabilir: tekrar Gönder\'e basınca program önce kontrol eder, aynı fatura iki kez kesilmez.'); err.ettn = ettn; throw err; }
+      number = late.invoiceNo; recovered = true;
+    }
   }
   let link = '';
   try { link = await viewerLink(cfg, ettn, documentType); } catch (_) {}
-  return { ok: true, status: 'Gönderildi', invoiceNo: number, uuid: ettn, ettn, documentType, invoiceType: built.invoiceType, pdfUrl: link, mode: cfg.mode };
+  return { ok: true, status: 'Gönderildi', invoiceNo: number, uuid: ettn, ettn, documentType, invoiceType: built.invoiceType, pdfUrl: link, mode: cfg.mode, recovered };
 }
 
 // ---------- HTTP sunucusu ----------
