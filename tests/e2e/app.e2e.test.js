@@ -2954,12 +2954,39 @@ test('Altın ürün barkodlama: barkod numarası elle değiştirilir; yalnız ra
   const rec = fb.db.state.stocks.find((x) => x.code === code);
   assert.ok(rec, 'elle yazılan numarayla kayıt açılmalı: ' + code);
   assert.equal(rec.barcode, code); assert.equal(rec.pusulaCode, '5290');
-  // Aynı numara ikinci kez kullanılamaz
+  // Kullanılmış numara yazılınca o barkod düzeltme için bilgileriyle açılır; GÜNCELLE aynı kaydı düzeltir (yeni kayıt açılmaz)
   await open();
-  await p.fill('#boBarcode', code);
-  await p.click('#modalConfirm'); await p.waitForTimeout(500);
-  assert.ok(await p.$('#boBarcode'), 'kullanılan numarada pencere kapanmamalı');
-  assert.equal(fb.db.state.stocks.filter((x) => x.code === code).length, 1);
+  await p.fill('#boBarcode', '5290'); await p.press('#boBarcode', 'Tab');
+  await p.waitForSelector('#boEditNotice', { timeout: 5000 });
+  assert.equal(await p.inputValue('#boBarcode'), code);
+  assert.equal(Number(await p.inputValue('#boAmount')), 1, 'eski gram gelmeli');
+  assert.equal((await p.innerText('#modalConfirm')).trim(), 'GÜNCELLE');
+  await p.$eval('#boPrintAfter', (e) => { e.checked = false; });
+  await p.fill('#boAmount', '2'); await p.fill('#boCostWork', '0.5'); await p.fill('#boSaleWork', '0.8');
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && Number(fb.db.state.stocks.find((x) => x.code === code)?.amount) !== 2; i++) await p.waitForTimeout(250);
+  const upd = fb.db.state.stocks.find((x) => x.code === code);
+  assert.equal(fb.db.state.stocks.filter((x) => x.code === code).length, 1, 'yeni kayıt açılmamalı');
+  assert.equal(upd.id, rec.id);
+  assert.equal(Number(upd.amount), 2);
+  assert.equal(Number(upd.workmanshipEntryValue), 0.5);
+  assert.equal(Number(upd.saleWorkmanshipUnit), 0.8);
+  assert.ok(Math.abs(Number(upd.costHas) - (2 * 0.585 + 1)) < 0.001, 'maliyet yeniden hesaplanmalı');
+  assert.ok(Math.abs(Number(fb.db.state.openStocks.find((x) => x.id === 'OPEN-BC-T').amount) - 8) < 0.0001, 'açık stoktan fark kadar düşmeli');
+  assert.ok((fb.db.state.stockMoves || []).some((m) => m.stockId === rec.id && m.type === 'BARKOD DÜZELTME'));
+  // Ürün Detayı → İşçilik / Fiyat Düzelt
+  await p.evaluate(() => document.querySelector('[data-route="stocks"],[data-go="stocks"]').click());
+  await p.waitForTimeout(400);
+  const lv = await p.$('[data-stock-view="list"]'); if (lv) { await lv.click(); await p.waitForTimeout(300); }
+  await p.click(`[data-stock-detail="${rec.id}"]`);
+  await p.click('#stWorkFixV8');
+  await p.waitForSelector('#swCost');
+  await p.$eval('#swPrint', (e) => { e.checked = false; });
+  await p.fill('#swCost', '0.4'); await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && Number(fb.db.state.stocks.find((x) => x.code === code)?.workmanshipEntryValue) !== 0.4; i++) await p.waitForTimeout(250);
+  const upd2 = fb.db.state.stocks.find((x) => x.code === code);
+  assert.equal(Number(upd2.workmanshipEntryValue), 0.4);
+  assert.ok(Math.abs(Number(upd2.costHas) - (2 * 0.585 + 0.8)) < 0.001);
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
