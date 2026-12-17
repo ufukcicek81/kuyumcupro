@@ -470,6 +470,12 @@ test('ALTIN STOKLARI: satıra çift tıklayınca hareketleri açılır; sıralam
   await p.waitForSelector('.gold-mv-v7');
   const mv = await p.innerText('.gold-mv-v7');
   assert.ok(mv.includes('DEVİR / AÇILIŞ') && mv.includes('TOPLAM'), 'devir ve toplam satırı olmalı');
+  // En yeni hareket en üstte: TOPLAM ilk, DEVİR son satır; tarihler yeniden eskiye.
+  const order = await p.$$eval('.gold-mv-v7 tbody tr', (trs) => trs.map((tr) => [tr.className, tr.cells[0].innerText.trim()]));
+  assert.equal(order[0][0], 'sum', 'ilk satır TOPLAM olmalı');
+  assert.equal(order[order.length - 1][0], 'devir', 'son satır DEVİR olmalı');
+  const ts = order.slice(1, -1).map(([, d]) => { const m = /^(\d+)\.(\d+)\.(\d+)/.exec(d); return m ? +m[3] * 1e4 + +m[2] * 100 + +m[1] : null; }).filter((x) => x !== null);
+  for (let i = 1; i < ts.length; i++) assert.ok(ts[i - 1] >= ts[i], 'hareketler yeniden eskiye sıralı olmalı');
   const lastBal = (await p.locator('.gold-mv-v7 tr.sum td').last().innerText()).trim();
   assert.equal(Number(lastBal.replace(/\./g, '').replace(',', '.')), Number(qtyText.replace(/\./g, '').replace(',', '.')), 'kalan, stok miktarına eşit olmalı');
   await p.click('#modalCancel');
