@@ -1214,6 +1214,51 @@ test('satış sonrası "Fatura kesilsin mi?" sorulur: Evet fatura taslağını a
   await p.context().close();
 });
 
+test('satış sonrası "Fatura kes" ile açılan taslak "Kaydet ve Gönder" ile Fatura menüsüne gitmeden gönderilir', async () => {
+  const http = require('http');
+  const fb = createFakeFirebase();
+  let got = null;
+  const srv = http.createServer((q, r) => {
+    r.setHeader('Access-Control-Allow-Origin', '*'); r.setHeader('Access-Control-Allow-Headers', '*'); r.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+    if (q.method === 'OPTIONS') { r.writeHead(204); return r.end(); }
+    let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { try { got = JSON.parse(b || '{}'); } catch (_) { got = {}; } r.writeHead(200, { 'Content-Type': 'application/json' }); r.end(JSON.stringify({ ok: true, status: 'Gönderildi', invoiceNo: 'TST2026000000001' })); });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    let p = await newDevice(browser, appUrl, fb);
+    const st = fb.db.state;
+    st.invoiceSettings = { ...(st.invoiceSettings || {}), proxyUrl: `http://127.0.0.1:${srv.address().port}`, companyVkn: '1234567890', companyTitle: 'TEST KUYUM' };
+    fb.db.state = st; await p.context().close();
+    p = await newDevice(browser, appUrl, fb);
+    await p.evaluate(() => localStorage.setItem('asil_invoice_ask_v8', '1'));
+    await p.evaluate(() => document.querySelector('[data-go="sales"],[data-route="sales"]').click());
+    for (let i = 0; i < 3; i++) {
+      await p.fill('#saleProductSearch', '22'); await p.waitForTimeout(300); await p.press('#saleProductSearch', 'Enter');
+      if (await p.waitForSelector('#saleEntryPrice:not([disabled])', { timeout: 5000 }).catch(() => null)) break;
+    }
+    await p.waitForTimeout(300);
+    await p.fill('#saleEntryPayable', '5000'); await p.click('#saleAddUnified'); await p.waitForTimeout(400);
+    await p.click('[data-pay="Nakit"]'); await p.click('#modalConfirm'); await p.waitForTimeout(300);
+    await p.selectOption('#salePerson', { index: 1 });
+    await p.click('#finalizeSale'); await p.click('#modalConfirm');
+    await p.waitForFunction(() => /Fatura kesilsin mi\?/.test(document.getElementById('modalRoot')?.innerText || ''), null, { timeout: 8000 });
+    await p.click('#modalConfirm');
+    await p.waitForSelector('#invSaveSendV8', { timeout: 8000 });
+    const route = await p.evaluate(() => document.body.dataset.screen || '');
+    await p.click('#invSaveSendV8');
+    // Ön kontrol uyarı verirse (alıcı bilgisi vb.) onaylanır.
+    for (let i = 0; i < 6 && !got; i++) { await p.waitForTimeout(400); if (!got && await p.$('#modalRoot #modalConfirm')) await p.click('#modalRoot #modalConfirm').catch(() => {}); }
+    for (let i = 0; i < 40 && !(fb.db.state.invoiceRecords || []).some((r) => r.status === 'Gönderildi'); i++) await p.waitForTimeout(250);
+    assert.ok(got && got.action === 'createInvoice', 'fatura köprüye gönderilmeli');
+    const rec = (fb.db.state.invoiceRecords || []).find((r) => r.saleId);
+    assert.equal(rec.status, 'Gönderildi');
+    assert.equal(rec.invoiceNo, 'TST2026000000001');
+    assert.equal(await p.evaluate(() => document.body.dataset.screen || ''), route, 'kullanıcı bulunduğu ekrandan ayrılmamalı');
+    assert.deepEqual(p.errors, []);
+    await p.context().close();
+  } finally { srv.close(); }
+});
+
 test('fatura taslağı: altın bedeli, işçilik ve yalnız işçilikten KDV ayrılır; entegratöre ayrıntılı gider', async () => {
   const p = await newDevice(browser, appUrl, createFakeFirebase());
   let sent = null;
