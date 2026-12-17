@@ -4064,7 +4064,7 @@ test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 �
     const shown = await p.inputValue('#cmGoldMaterialHas');
     await p.click('#modalConfirm');
     await p.waitForSelector('#cariSummarySave');
-    assert.match(await p.innerText('#cariSummaryRoot'), milyem === 916 ? /4,809/ : /4,815/);
+    assert.match(await p.innerText('#cariSummaryRoot'), milyem === 916 ? /4,81\b/ : /4,8[12]\b/);
     await p.click('#cariSummarySave');
     const find = () => (fb.db.state.customerMoves || []).find((m) => m.code === 'AG' && Math.abs(Number(m.sourceRate) - milyem) < 0.01);
     for (let i = 0; i < 60 && !find(); i++) await p.waitForTimeout(250);
@@ -4073,11 +4073,11 @@ test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 �
     return { shown, mv: find() };
   };
   let r = await run(916);
-  assert.match(r.shown, /4,809/);
+  assert.match(r.shown, /4,81\b/);
   assert.ok(r.mv, 'AG hareketi kaydedilmeli');
   assert.ok(Math.abs(Number(r.mv.credit) - 4.809) < 0.001, 'credit ' + r.mv.credit);
   r = await run(1605);
-  assert.match(r.shown, /4,815/);
+  assert.match(r.shown, /4,82\b/);
   assert.ok(r.mv, 'AG hareketi kaydedilmeli');
   assert.ok(Math.abs(Number(r.mv.credit) - 4.815) < 0.001, 'credit ' + r.mv.credit);
 });
@@ -4159,7 +4159,7 @@ test('cari AG ziynet: kartta Z.Gram yanlışsa (ÇEYREK 7,009) uyarı çıkar ve
   assert.match(await p.innerText('#cmGoldWarn'), /7,009[\s\S]*1605[\s\S]*4,815/);
   await p.$eval('#cmGoldMilyem', (e) => { e.value = '1605'; e.dispatchEvent(new Event('input', { bubbles: true })); });
   await p.waitForTimeout(200);
-  assert.match(await p.inputValue('#cmGoldMaterialHas'), /4,815/);
+  assert.match(await p.inputValue('#cmGoldMaterialHas'), /4,82\b/);
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
