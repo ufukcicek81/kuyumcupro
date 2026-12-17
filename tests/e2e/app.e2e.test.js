@@ -470,6 +470,12 @@ test('ALTIN STOKLARI: satıra çift tıklayınca hareketleri açılır; sıralam
   await p.waitForSelector('.gold-mv-v7');
   const mv = await p.innerText('.gold-mv-v7');
   assert.ok(mv.includes('DEVİR / AÇILIŞ') && mv.includes('TOPLAM'), 'devir ve toplam satırı olmalı');
+  // En yeni hareket en üstte: TOPLAM ilk, DEVİR son satır; tarihler yeniden eskiye.
+  const order = await p.$$eval('.gold-mv-v7 tbody tr', (trs) => trs.map((tr) => [tr.className, tr.cells[0].innerText.trim()]));
+  assert.equal(order[0][0], 'sum', 'ilk satır TOPLAM olmalı');
+  assert.equal(order[order.length - 1][0], 'devir', 'son satır DEVİR olmalı');
+  const ts = order.slice(1, -1).map(([, d]) => { const m = /^(\d+)\.(\d+)\.(\d+)/.exec(d); return m ? +m[3] * 1e4 + +m[2] * 100 + +m[1] : null; }).filter((x) => x !== null);
+  for (let i = 1; i < ts.length; i++) assert.ok(ts[i - 1] >= ts[i], 'hareketler yeniden eskiye sıralı olmalı');
   const lastBal = (await p.locator('.gold-mv-v7 tr.sum td').last().innerText()).trim();
   assert.equal(Number(lastBal.replace(/\./g, '').replace(',', '.')), Number(qtyText.replace(/\./g, '').replace(',', '.')), 'kalan, stok miktarına eşit olmalı');
   await p.click('#modalCancel');
@@ -3041,6 +3047,59 @@ test('Tarih filtresi: fatura kayıtları ve kasa/banka hareketleri başlangıç-
   await p.fill('[data-dfbar="finMoves"] [data-df="to"]', day(5));
   rows = await vis('[data-df-day]');
   assert.equal(rows.length, 1); assert.match(rows[0], /FİLTRE-ESKİ/);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('Ziynet / Hurda / Döviz işlem geçmişi: döviz de listelenir; işlem türü, tarih ve arama ile süzülür', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const st = fb.db.state;
+  const d = (n) => new Date(Date.now() - n * 86400e3).toISOString();
+  const day = (n) => { const x = new Date(Date.now() - n * 86400e3); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  st.tradeMoves = (st.tradeMoves || []).concat([
+    { id: 'T1', docNo: 'DS-T-1', period: st.activePeriod, date: d(0), tradeType: 'Döviz Satış', side: 'Satış', item: 'USD', quantity: 100, unit: 'USD', totalTL: 5100 },
+    { id: 'T2', docNo: 'DA-T-2', period: st.activePeriod, date: d(5), tradeType: 'Döviz Alış', side: 'Alış', item: 'EUR', quantity: 50, unit: 'EUR', totalTL: 2700 },
+    { id: 'T3', docNo: 'HA-T-3', period: st.activePeriod, date: d(5), tradeType: 'Hurda Alış', side: 'Alış', item: '14 Hurdası', quantity: 3, unit: 'GR', totalTL: 9900, totalHas: 1.7 }
+  ]);
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => { document.querySelector('.critical-alert-backdrop')?.remove(); const l = [...document.querySelectorAll('[data-route],[data-go]')].find((e) => (e.dataset.route || e.dataset.go) === 'scrap'); l.click(); });
+  await p.waitForSelector('[data-dfbar="scrapHist"]');
+  const vis = () => p.$$eval('[data-dfbar="scrapHist"] ~ .table-wrap [data-df-day]', (rs) => rs.filter((r) => r.style.display !== 'none').map((r) => r.innerText));
+  const all = await vis();
+  assert.ok(all.some((t) => /DS-T-1/.test(t)) && all.some((t) => /DA-T-2/.test(t)) && all.some((t) => /HA-T-3/.test(t)), 'döviz ve hurda listede olmalı');
+  await p.selectOption('[data-dfbar="scrapHist"] [data-df="type"]', 'Döviz Satış');
+  let rows = await vis(); assert.equal(rows.length, 1); assert.match(rows[0], /DS-T-1/);
+  await p.click('[data-dfbar="scrapHist"] [data-df="clear"]');
+  await p.fill('[data-dfbar="scrapHist"] [data-df="to"]', day(2));
+  rows = await vis(); assert.ok(rows.every((t) => !/DS-T-1/.test(t)), 'bitiş tarihinden sonraki gizlenmeli'); assert.ok(rows.some((t) => /HA-T-3/.test(t)));
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('banka carisi ekstresi: bankadan nakit çekimin cari satırında da bakiye görünür ("Cari kaydı" yazısı tek başına kalmaz)', async () => {
+  const fb = createFakeFirebase();
+  const p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(1500);
+  const bank = fb.db.state.customers.find((c) => c.type === 'Banka' && c.financeAccountId);
+  assert.ok(bank, 'test verisinde banka carisi olmalı');
+  await p.evaluate((id) => { document.querySelector('.critical-alert-backdrop')?.remove(); document.querySelector('[data-go="customers"],[data-route="customers"]').click(); }, bank.id);
+  await p.waitForSelector(`[data-cari-move="${bank.id}"]`, { state: 'attached' });
+  await p.evaluate((id) => document.querySelector(`[data-cari-move="${id}"]`).click(), bank.id);
+  await p.waitForSelector('#cmType');
+  await p.selectOption('#cmType', 'NT'); await p.waitForTimeout(200);
+  await p.fill('#cmAmount', '1000'); await p.dispatchEvent('#cmAmount', 'input');
+  const opts = await p.$$eval('#cmFinanceAccount option', (o) => o.map((x) => x.value));
+  await p.selectOption('#cmFinanceAccount', opts.find((v) => /^Kasa:/.test(v)));
+  await p.click('#modalConfirm'); await p.waitForSelector('#cariSummarySave'); await p.click('#cariSummarySave');
+  await p.waitForTimeout(500);
+  await p.evaluate((id) => document.querySelector(`[data-cari-detail="${id}"]`).click(), bank.id);
+  await p.waitForSelector('#cariEkstreTable');
+  const cariRow = await p.$$eval('#cariEkstreTable tbody tr', (rs) => rs.map((r) => r.innerText).find((t) => /NAKİT TAHSİLAT/.test(t)));
+  assert.ok(cariRow, 'NT satırı ekstrede olmalı');
+  assert.match(cariRow, /[\d.,]+ TL[\s\S]*cari kaydı/, 'cari satırında bakiye yazmalı');
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
