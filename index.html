@@ -1225,6 +1225,37 @@ img.brand-mark.brand-logo{width:96px;height:96px}
   .table th,.table td{white-space:normal!important;overflow-wrap:break-word;word-break:normal}
 }
 </style>
+<style id="themeGrayV8">
+/* Karanlık mod: siyah yerine grimsi tonlar (göz yormaz, yazılar daha net). Yazılar biraz büyük ve kalın; pencere ölçüleri değişmez. */
+body[data-theme="dark"]{--bg:#2b2f35;--panel:#353a41;--panel-2:#3d4249;--panel-3:#454b53;--line:#5a616b;--text:#f8f9fb;--muted:#d3d8df;background:var(--bg)}
+html:has(body[data-theme="dark"]){background:#2b2f35}
+body[data-theme="dark"] .input,body[data-theme="dark"] .select,body[data-theme="dark"] .textarea{background:#262a2f;border-color:#626a75;color:#fff}
+body[data-theme="dark"] .input::placeholder,body[data-theme="dark"] .textarea::placeholder{color:#aeb5be}
+body[data-theme="dark"] .table th{background:#40464e;color:#eef1f4}
+body[data-theme="dark"] .table td{border-color:#4d535c}
+body[data-theme="dark"] .btn-outline{border-color:#6a727d;color:#f3f5f7}
+body[data-theme="dark"] .theme-switch{background:#30343a}
+body[data-theme="dark"] .market-ticker{color:#dfe3e8}
+body[data-theme="dark"] .modal{background:var(--panel)}
+/* Yazılar: biraz büyük + kalın (her iki temada) */
+body{font-weight:500;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body .input,body .select,body .textarea{font-size:15px!important}
+body .table th,body .table td{font-size:14.5px!important}
+body .table th{font-weight:800}
+body .btn{font-size:15px!important}
+body .btn-sm{font-size:14px!important}
+body .labelled label,body .field label{font-size:14.5px!important;font-weight:700}
+body .muted,body small{font-weight:500}
+body small{font-size:13px}
+/* Satış ekranı kendi küçük ölçülerini kullanıyor: bir kademe büyüt (yerleşim aynı kalır) */
+html body[data-screen="sales"] .labelled label{font-size:14px!important}
+html body[data-screen="sales"] .sale-unified-editor label{font-size:13.5px!important}
+html body[data-screen="sales"] .sale-compact-actions .btn{font-size:13.5px!important}
+html body[data-screen="sales"] .table th,html body[data-screen="sales"] .table td{font-size:14px!important}
+html body[data-screen="sales"] .sale-summary .summary-row{font-size:14.5px!important}
+html body[data-screen="sales"] [data-pay]{font-size:15px!important}
+html body[data-screen="sales"] .section-head span{font-size:13px!important}
+</style>
 </head>
 <body>
   <div id="app"></div>
