@@ -2995,6 +2995,61 @@ test('Altın ürün barkodlama: barkod numarası elle değiştirilir; yalnız ra
   await p.context().close();
 });
 
+test('Barkod Bas: Ana Menü kutusundan altın ürün seçilip açık stok listesine girmeden açılır; kaynak açık stok seçilir; <<< / >>> ile basılmış barkodlar arasında gezilip düzeltilir', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state;
+  const o = st.openStocks.find((x) => x.period === st.activePeriod);
+  st.openStocks.push({ ...o, id: 'OPEN-NAV-A', name: 'TEST NAV A', amount: 10, hasWeight: 5.85, purity: 585, displayAyar: 585, unit: 'GR', workmanshipTotalHas: 0 });
+  st.openStocks.push({ ...o, id: 'OPEN-NAV-B', name: 'TEST NAV B', amount: 10, hasWeight: 5.85, purity: 585, displayAyar: 585, unit: 'GR', workmanshipTotalHas: 0 });
+  st.printerSettings = { ...(st.printerSettings || {}), mode: 'browser', autoPrintAfterBarcode: false };
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => localStorage.setItem('asil_gold_bc_last_open_v8', 'OPEN-NAV-A'));
+  const openQuick = async () => {
+    if (await p.$('#modalRoot')) { await p.click('#modalCancel').catch(() => {}); await p.waitForTimeout(200); }
+    await p.evaluate(() => document.querySelector('[data-go="dashboard"],[data-route="dashboard"]')?.click());
+    await p.waitForSelector('[data-home-act="barcode"]');
+    await p.click('[data-home-act="barcode"]'); await p.waitForSelector('#bcChooseGoldV8');
+    await p.click('#bcChooseGoldV8'); await p.waitForSelector('#boBarcode');
+  };
+  await openQuick();
+  assert.equal(await p.inputValue('#boSourceV8'), 'OPEN-NAV-A', 'son kullanılan açık stokla açılmalı');
+  await p.selectOption('#boSourceV8', 'OPEN-NAV-B');
+  await p.waitForFunction(() => /TEST NAV B/.test(document.querySelector('#modalRoot')?.innerText || '') && document.getElementById('boSourceV8')?.value === 'OPEN-NAV-B');
+  const pre = await p.$$eval('#boProductKind option', (a) => a.map((x) => x.value).filter(Boolean));
+  const kind = pre[0];
+  const make = async (no) => {
+    await p.selectOption('#boProductKind', kind);
+    await p.$eval('#boPrintAfter', (e) => { e.checked = false; });
+    await p.fill('#boAmount', '1'); await p.fill('#boBarcode', no);
+    await p.click('#modalConfirm'); await p.waitForTimeout(700);
+    if (await p.$('#boBarcode')) { await p.click('#modalCancel'); await p.waitForTimeout(200); }
+  };
+  await openQuick(); await make('7101');
+  await openQuick(); await make('7102');
+  await openQuick();
+  assert.equal(await p.inputValue('#boSourceV8'), 'OPEN-NAV-B', 'son kullanılan değişmeli');
+  await p.selectOption('#boProductKind', kind);
+  await p.click('#boPrevV8');
+  await p.waitForSelector('#boEditNotice');
+  assert.equal(await p.inputValue('#boBarcode'), kind + '0007102', '<<< son basılanı açmalı');
+  await p.click('#boPrevV8');
+  await p.waitForFunction((c) => document.getElementById('boBarcode')?.value === c && document.getElementById('boEditNotice'), kind + '0007101');
+  await p.click('#boNextV8');
+  await p.waitForFunction((c) => document.getElementById('boBarcode')?.value === c, kind + '0007102');
+  await p.click('#boNextV8');
+  await p.waitForFunction(() => document.getElementById('boBarcode') && !document.getElementById('boEditNotice'));
+  assert.equal((await p.innerText('#modalConfirm')).trim(), 'YENİ KAYIT / BARKOD OLUŞTUR', 'son barkoddan sonra yeni kayda dönmeli');
+  // Barkod Bas → Özel Ürün Barkodu da seçilebilir
+  await p.click('#modalCancel'); await p.waitForTimeout(200);
+  await p.click('[data-home-act="barcode"]'); await p.waitForSelector('#bcChooseSpecialV8');
+  await p.click('#bcChooseSpecialV8'); await p.waitForSelector('#spType', { timeout: 5000 });
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('Barkodlu stok: son barkodlanan en üstte; satırda Etiket Bas; "etiketi yazdır" seçimi hatırlanır; Ürün Barkodlama\'da Son Barkodlananlar', async () => {
   const fb = createFakeFirebase();
   let p = await newDevice(browser, appUrl, fb);
