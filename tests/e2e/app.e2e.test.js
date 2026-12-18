@@ -3072,6 +3072,11 @@ test('Altın barkod: Adet İşçilik seçilince işçilik ürün başına toplam
   await p.fill('#boCostWork', '0.5'); await p.fill('#boSaleWork', '1');
   assert.match(await p.inputValue('#boCost'), /^1\.67/);
   assert.match(await p.inputValue('#boSale'), /^2\.17/);
+  assert.match(await p.innerText('#boFormulaV8'), /2 gr × 585 = 1,17 HAS \+ 0,5 işçilik = 1,67 HAS/);
+  // Birim işçilik: (585 + 200) milyem × 10 gr = 7,85 HAS
+  await p.selectOption('#boWorkMode', 'Birim İşçilik'); await p.fill('#boAmount', '10'); await p.fill('#boCostWork', '0.2');
+  assert.match(await p.innerText('#boFormulaV8'), /\(585 \+ 200\) milyem × 10 gr = 7,85 HAS/);
+  await p.selectOption('#boWorkMode', 'Adet İşçilik'); await p.fill('#boAmount', '2'); await p.fill('#boCostWork', '0.5'); await p.fill('#boSaleWork', '1');
   await p.fill('#boBarcode', '6601');
   await p.click('#modalConfirm');
   const code = pre[0] + '0006601';
