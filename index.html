@@ -8089,25 +8089,26 @@ function stockSummaryView(){
   function openStockWorkFixV8(id){
     const x=state.stocks.find(s=>s.id===id);if(!stockWorkFixableV8(x))return toast('Bu ürünün işçiliği düzeltilemez (stokta değil ya da altın değil)','err');
     const amt=stockAmount(x),unit=v=>amt>0?Number(v||0)/amt:0,f3=v=>(Math.round(Number(v||0)*1000)/1000).toFixed(3);
-    const curCost=unit(stockWorkmanshipHas(x)),curSale=Number(x.saleWorkmanshipUnit??unit(x.saleWorkmanshipTotalHas??Math.max(0,Number(x.saleHas||0)-stockHas(x))));
+    const ad=x.workmanshipMode==='Adet İşçilik',per=ad?1:amt,wu=ad?'HAS/ADET':'HAS/GR',saleTot=Number(x.saleWorkmanshipTotalHas??Math.max(0,Number(x.saleHas||0)-stockHas(x)));
+    const curCost=ad?stockWorkmanshipHas(x):unit(stockWorkmanshipHas(x)),curSale=ad?Number(x.saleWorkmanshipEntryValue??saleTot):Number(x.saleWorkmanshipUnit??unit(saleTot));
     modal(`İşçilik / Fiyat Düzelt — ${esc(x.code||x.barcode)}`,`<div class="notice" style="margin-bottom:10px">${esc(x.name||'')} · ${qty(amt)} GR · Mal HAS ${qty(stockHas(x))}. Barkod numarası değişmez.</div><div class="form-grid">
-      <div class="labelled"><label>Gelen İşçilik (HAS/GR)</label><input id="swCost" class="input" type="number" step="0.001" min="0" value="${f3(curCost)}"><small>Şu an ${f3(curCost)}</small></div>
-      <div class="labelled"><label>Satış İşçilik (HAS/GR)</label><input id="swSale" class="input" type="number" step="0.001" min="0" value="${f3(curSale)}"><small>Şu an ${f3(curSale)}</small></div>
+      <div class="labelled"><label>Gelen İşçilik (${wu})</label><input id="swCost" class="input" type="number" step="0.001" min="0" value="${f3(curCost)}"><small>Şu an ${f3(curCost)}</small></div>
+      <div class="labelled"><label>Satış İşçilik (${wu})</label><input id="swSale" class="input" type="number" step="0.001" min="0" value="${f3(curSale)}"><small>Şu an ${f3(curSale)}</small></div>
       <div class="labelled"><label>Etiket Fiyatı (HAS)</label><input id="swLabel" class="input" type="number" step="0.001" min="0" value="${x.labelPriceHas?hasR2(x.labelPriceHas).toFixed(2):''}"></div>
       <div class="labelled span-4"><div id="swInfo" class="muted"></div></div>
       <label class="span-4" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="swPrint" checked> Kaydedince etiketi yeniden bas</label>
     </div>`,()=>{
       const g=i=>document.getElementById(i),cost=Number(g('swCost').value),sale=Number(g('swSale').value),lab=Number(g('swLabel').value||0);
       if(!(cost>=0)||!(sale>=0))return toast('İşçilik 0 veya daha büyük olmalı','err');
-      const mal=stockHas(x),oldCostWork=stockWorkmanshipHas(x),costWork=amt*cost,saleWork=amt*sale,costHas=hasR2(mal+costWork),saleHas=hasR2(mal+sale*amt),before=`gelen ${f3(curCost)} · satış ${f3(curSale)} HAS/GR`;
-      Object.assign(x,{workmanshipMode:'Birim İşçilik',workmanshipEntryValue:cost,workmanshipTotalHas:costWork,costHas,purchaseHas:costHas,counterHas:costHas,saleWorkmanshipUnit:sale,saleWorkmanshipTotalHas:saleWork,saleHas,saleProfitPercent:costHas>0?(saleHas/costHas-1)*100:0,labelPriceHas:hasR2(lab)});
+      const mal=stockHas(x),oldCostWork=stockWorkmanshipHas(x),costWork=per*cost,saleWork=per*sale,costHas=hasR2(mal+costWork),saleHas=hasR2(mal+saleWork),before=`gelen ${f3(curCost)} · satış ${f3(curSale)} ${wu}`;
+      Object.assign(x,{workmanshipMode:ad?'Adet İşçilik':'Birim İşçilik',workmanshipEntryValue:cost,workmanshipTotalHas:costWork,costHas,purchaseHas:costHas,counterHas:costHas,saleWorkmanshipUnit:amt>0?saleWork/amt:0,saleWorkmanshipEntryValue:sale,saleWorkmanshipTotalHas:saleWork,saleHas,saleProfitPercent:costHas>0?(saleHas/costHas-1)*100:0,labelPriceHas:hasR2(lab)});
       const o=x.openSourceId?(state.openStocks||[]).find(v=>v.id===x.openSourceId):null;
       if(o&&Math.abs(costWork-oldCostWork)>1e-9){o.workmanshipTotalHas=Math.max(0,Number(o.workmanshipTotalHas||0)+oldCostWork-costWork);o.averageWorkmanship=Number(o.amount||0)>0?Number(o.workmanshipTotalHas||0)/Number(o.amount||0):0;}
-      addStockMove(x,'İŞÇİLİK DÜZELTME','Barkodlu Stok','Barkodlu Stok',`${x.code} · önce ${before} → gelen ${f3(cost)} · satış ${f3(sale)} HAS/GR`);
-      audit(`${x.code} işçilik düzeltildi: ${before} → gelen ${f3(cost)} · satış ${f3(sale)} HAS/GR`,'Barkod');
+      addStockMove(x,'İŞÇİLİK DÜZELTME','Barkodlu Stok','Barkodlu Stok',`${x.code} · önce ${before} → gelen ${f3(cost)} · satış ${f3(sale)} ${wu}`);
+      audit(`${x.code} işçilik düzeltildi: ${before} → gelen ${f3(cost)} · satış ${f3(sale)} ${wu}`,'Barkod');
       const pr=g('swPrint')?.checked;closeModal();save();render();toast(`${x.code} işçiliği düzeltildi`);if(pr)setTimeout(()=>printLabels([x.id]),180);
     },'KAYDET');
-    const info=()=>{const c=Number(document.getElementById('swCost')?.value||0),sl=Number(document.getElementById('swSale')?.value||0),mal=stockHas(x),ch=mal+amt*c,sh=mal+amt*sl;const el=document.getElementById('swInfo');if(el)el.textContent=`Maliyet ${qty(ch)} HAS · Satış ${qty(sh)} HAS${ch>0?` · Kâr %${qty((sh/ch-1)*100)}`:''}`;};
+    const info=()=>{const c=Number(document.getElementById('swCost')?.value||0),sl=Number(document.getElementById('swSale')?.value||0),mal=stockHas(x),ch=mal+per*c,sh=mal+per*sl;const el=document.getElementById('swInfo');if(el)el.textContent=`Maliyet ${qty(ch)} HAS · Satış ${qty(sh)} HAS${ch>0?` · Kâr %${qty((sh/ch-1)*100)}`:''}`;};
     ['swCost','swSale'].forEach(i=>document.getElementById(i)?.addEventListener('input',info));info();
   }
 
@@ -8141,23 +8142,24 @@ function stockSummaryView(){
       <div class="labelled"><label>Banko / Vitrin</label><input id="boBanko" class="input"></div>
 
       <div class="labelled"><label>Mal HAS</label><input id="boMaterialHas" class="input" readonly></div>
-      <div class="labelled"><label>Gelen İşçilik (HAS/GR)</label><input id="boCostWork" class="input" type="number" step="0.001" min="0" value="${defaultWork.toFixed(3)}"></div>
+      <div class="labelled"><label>İşçilik Tipi</label><select id="boWorkMode" class="select"><option value="Birim İşçilik">Birim İşçilik (gram başı)</option><option value="Adet İşçilik">Adet İşçilik (ürün başı)</option></select></div>
+      <div class="labelled"><label id="boCostWorkLbl">Gelen İşçilik (HAS/GR)</label><input id="boCostWork" class="input" type="number" step="0.001" min="0" value="${defaultWork.toFixed(3)}"></div>
       <div class="labelled"><label>Gelen İşçilik Toplam</label><input id="boCostWorkTotal" class="input" readonly></div>
       <div class="labelled"><label>Maliyet (HAS)</label><input id="boCost" class="input" readonly></div>
 
       <div class="labelled"><label>Satış Kârı %</label><input id="boProfitPct" class="input" type="number" step="0.01" value="0"><small>Yüzdeyi yazınca satış HAS ve işçilik otomatik hesaplanır.</small></div>
-      <div class="labelled"><label>Satış İşçilik (HAS/GR)</label><input id="boSaleWork" class="input" type="number" step="0.001" min="0" value="${defaultWork.toFixed(3)}"><small>İstersen burayı da elle değiştir; yüzde otomatik yenilenir.</small></div>
+      <div class="labelled"><label id="boSaleWorkLbl">Satış İşçilik (HAS/GR)</label><input id="boSaleWork" class="input" type="number" step="0.001" min="0" value="${defaultWork.toFixed(3)}"><small>İstersen burayı da elle değiştir; yüzde otomatik yenilenir.</small></div>
       <div class="labelled"><label>Satış İşçilik Toplam</label><input id="boSaleWorkTotal" class="input" readonly></div>
       <div class="labelled"><label>Satış Fiyatı (HAS)</label><input id="boSale" class="input" inputmode="decimal" autocomplete="off"><small>Satış fiyatını yazarsanız işçilik ve kâr % kendisi hesaplanır.</small></div>
       <div class="labelled"><label>İşçilik Kârı (HAS)</label><input id="boWorkProfit" class="input" readonly></div>
       <div class="labelled"><label>Etiket Fiyatı (HAS)</label><input id="boLabelPrice" class="input" type="number" step="0.001" min="0"></div>
       <div class="labelled span-2"><label><input id="boPrintAfter" type="checkbox" ${printerSettings().autoPrintAfterBarcode?'checked':''}> Kaydettikten sonra etiketi doğrudan yazdır</label></div>
     </div>`,()=>{
-      const g=id=>document.getElementById(id),printAfter=Boolean(g('boPrintAfter')?.checked);/* seçim hatırlanır: bir kez işaretleyince sonraki barkodlarda da etiket basılır */if(Boolean(printerSettings().autoPrintAfterBarcode)!==printAfter)state.printerSettings.autoPrintAfterBarcode=printAfter;const amount=Number(g('boAmount').value||0),costWorkUnit=Number(g('boCostWork').value||0),saleWorkUnit=Number(g('boSaleWork').value||0),kindPrefix=String(g('boProductKind').value||'').trim().toLocaleUpperCase('tr-TR'),kind=kinds.find(x=>x.prefix===kindPrefix);
+      const g=id=>document.getElementById(id),printAfter=Boolean(g('boPrintAfter')?.checked);/* seçim hatırlanır: bir kez işaretleyince sonraki barkodlarda da etiket basılır */if(Boolean(printerSettings().autoPrintAfterBarcode)!==printAfter)state.printerSettings.autoPrintAfterBarcode=printAfter;const amount=Number(g('boAmount').value||0),wMode=g('boWorkMode')?.value==='Adet İşçilik'?'Adet İşçilik':'Birim İşçilik',wPer=wMode==='Adet İşçilik'?1:amount,wU=wMode==='Adet İşçilik'?'HAS/ADET':'HAS/GR',costWorkUnit=Number(g('boCostWork').value||0),saleWorkUnit=Number(g('boSaleWork').value||0),kindPrefix=String(g('boProductKind').value||'').trim().toLocaleUpperCase('tr-TR'),kind=kinds.find(x=>x.prefix===kindPrefix);
       if(!kind)return toast('Önce ürün cinsini seçin','err');
       if(amount<=0||amount>available+.000001)return toast('Açık stok miktarını kontrol edin','err');
       let rawCode=String(g('boBarcode').value||'').trim().toLocaleUpperCase('tr-TR');
-      const malHas=calcHas(amount,purity),costWork=amount*costWorkUnit,saleWork=amount*saleWorkUnit,costHas=hasR2(malHas+costWork),saleHas=hasR2(malHas+saleWork),producer=g('boProducer').value.trim(),producerCari=producerCaris.find(c=>String(c.name||'').toLocaleUpperCase('tr-TR')===producer.toLocaleUpperCase('tr-TR'));
+      const malHas=calcHas(amount,purity),costWork=wPer*costWorkUnit,saleWork=wPer*saleWorkUnit,costHas=hasR2(malHas+costWork),saleHas=hasR2(malHas+saleWork),producer=g('boProducer').value.trim(),producerCari=producerCaris.find(c=>String(c.name||'').toLocaleUpperCase('tr-TR')===producer.toLocaleUpperCase('tr-TR'));
       if(!rawCode)return toast('Barkod / ürün kodu oluşturulamadı','err');
       /* Elle yalnız rakam yazıldıysa ürün cinsi kodu eklenir: 1790 → BIL0001790 */
       if(/^\d+$/.test(rawCode))rawCode=kind.prefix+String(Number(rawCode)).padStart(7,'0');
@@ -8165,27 +8167,27 @@ function stockSummaryView(){
       const m=rawCode.match(/(\d+)$/),shortCode=m?String(Number(m[1])):rawCode;
       if(ed){
         const oldAmt=stockAmount(ed),oldMal=stockHas(ed),oldCw=stockWorkmanshipHas(ed),before=`${qty(oldAmt)} GR · gelen ${qty3(Number(ed.workmanshipEntryValue??(oldAmt?oldCw/oldAmt:0)))} · satış ${qty3(Number(ed.saleWorkmanshipUnit||0))} HAS/GR`;
-        Object.assign(ed,{pusulaCode:shortCode,group:kind.prefix,code:rawCode,barcode:rawCode,name:kind.label,category:kind.label,supplier:producer||ed.supplier||'',supplierId:producerCari?.id||ed.supplierId||'',producer:producer||ed.producer||'',originalCode:g('boOriginalCode').value.trim(),model:g('boModel').value.trim(),banko:g('boBanko').value.trim(),showcase:g('boBanko').value.trim(),amount,grossWeight:amount,hasWeight:malHas,workmanshipMode:'Birim İşçilik',workmanshipEntryValue:costWorkUnit,workmanshipTotalHas:costWork,costHas,purchaseHas:costHas,saleWorkmanshipUnit:saleWorkUnit,saleWorkmanshipTotalHas:saleWork,saleHas,counterHas:costHas,saleProfitPercent:costHas>0?(saleHas/costHas-1)*100:0,labelPriceHas:hasR2(g('boLabelPrice').value)});
+        Object.assign(ed,{pusulaCode:shortCode,group:kind.prefix,code:rawCode,barcode:rawCode,name:kind.label,category:kind.label,supplier:producer||ed.supplier||'',supplierId:producerCari?.id||ed.supplierId||'',producer:producer||ed.producer||'',originalCode:g('boOriginalCode').value.trim(),model:g('boModel').value.trim(),banko:g('boBanko').value.trim(),showcase:g('boBanko').value.trim(),amount,grossWeight:amount,hasWeight:malHas,workmanshipMode:wMode,workmanshipEntryValue:costWorkUnit,workmanshipTotalHas:costWork,costHas,purchaseHas:costHas,saleWorkmanshipUnit:amount>0?saleWork/amount:0,saleWorkmanshipEntryValue:saleWorkUnit,saleWorkmanshipTotalHas:saleWork,saleHas,counterHas:costHas,saleProfitPercent:costHas>0?(saleHas/costHas-1)*100:0,labelPriceHas:hasR2(g('boLabelPrice').value)});
         o.amount=Math.max(0,Number(o.amount||0)+oldAmt-amount);o.hasWeight=Math.max(0,Number(o.hasWeight||0)+oldMal-malHas);o.workmanshipTotalHas=Math.max(0,Number(o.workmanshipTotalHas||0)+oldCw-costWork);o.averageWorkmanship=Number(o.amount||0)>0?Number(o.workmanshipTotalHas||0)/Number(o.amount||0):0;
-        addStockMove(ed,'BARKOD DÜZELTME','Barkodlu Stok','Barkodlu Stok',`${ed.code} · önce ${before} → ${qty(amount)} GR · gelen ${qty3(costWorkUnit)} · satış ${qty3(saleWorkUnit)} HAS/GR`);
-        audit(`${ed.code} barkodu düzeltildi: ${before} → ${qty(amount)} GR · gelen ${qty3(costWorkUnit)} · satış ${qty3(saleWorkUnit)} HAS/GR`,'Barkod');
+        addStockMove(ed,'BARKOD DÜZELTME','Barkodlu Stok','Barkodlu Stok',`${ed.code} · önce ${before} → ${qty(amount)} GR · gelen ${qty3(costWorkUnit)} · satış ${qty3(saleWorkUnit)} ${wU}`);
+        audit(`${ed.code} barkodu düzeltildi: ${before} → ${qty(amount)} GR · gelen ${qty3(costWorkUnit)} · satış ${qty3(saleWorkUnit)} ${wU}`,'Barkod');
         goldBcStickyV8=null;closeModal();save();render();if(printAfter)setTimeout(()=>printLabels([ed.id]),180);toast(ed.code+' güncellendi');return;
       }
-      const rec={id:uid('S'),period:state.activePeriod,openSourceId:o.id,stockCardId:o.stockCardId||card?.id||'',sourceOpenStockName:o.name||'',pusulaCode:shortCode,productType:'Altın Mamul',group:kind.prefix,code:rawCode,name:kind.label,category:kind.label,subCategory:'',supplier:producer||o.supplier||'',supplierId:producerCari?.id||'',producer:producer||o.supplier||'',originalCode:g('boOriginalCode').value.trim(),model:g('boModel').value.trim(),banko:g('boBanko').value.trim(),showcase:g('boBanko').value.trim(),karat:String(purity),purity:String(purity),amount,grossWeight:amount,hasWeight:malHas,count:1,workmanshipMode:'Birim İşçilik',workmanshipEntryValue:costWorkUnit,workmanshipTotalHas:costWork,costHas,purchaseHas:costHas,saleWorkmanshipUnit:saleWorkUnit,saleWorkmanshipTotalHas:saleWork,saleHas,counterHas:costHas,saleProfitPercent:costHas>0?(saleHas/costHas-1)*100:0,labelPriceHas:hasR2(g('boLabelPrice').value),barcode:rawCode,status:'Stokta',location:'Mağaza',entryDate:now(),entryYear:state.activePeriod,notes:'Açık stoktan Pusula tipi barkodlandı'};
+      const rec={id:uid('S'),period:state.activePeriod,openSourceId:o.id,stockCardId:o.stockCardId||card?.id||'',sourceOpenStockName:o.name||'',pusulaCode:shortCode,productType:'Altın Mamul',group:kind.prefix,code:rawCode,name:kind.label,category:kind.label,subCategory:'',supplier:producer||o.supplier||'',supplierId:producerCari?.id||'',producer:producer||o.supplier||'',originalCode:g('boOriginalCode').value.trim(),model:g('boModel').value.trim(),banko:g('boBanko').value.trim(),showcase:g('boBanko').value.trim(),karat:String(purity),purity:String(purity),amount,grossWeight:amount,hasWeight:malHas,count:1,workmanshipMode:wMode,workmanshipEntryValue:costWorkUnit,workmanshipTotalHas:costWork,costHas,purchaseHas:costHas,saleWorkmanshipUnit:amount>0?saleWork/amount:0,saleWorkmanshipEntryValue:saleWorkUnit,saleWorkmanshipTotalHas:saleWork,saleHas,counterHas:costHas,saleProfitPercent:costHas>0?(saleHas/costHas-1)*100:0,labelPriceHas:hasR2(g('boLabelPrice').value),barcode:rawCode,status:'Stokta',location:'Mağaza',entryDate:now(),entryYear:state.activePeriod,notes:'Açık stoktan Pusula tipi barkodlandı'};
       o.amount=Math.max(0,Number(o.amount||0)-amount);o.hasWeight=Math.max(0,Number(o.hasWeight||0)-malHas);o.workmanshipTotalHas=Math.max(0,Number(o.workmanshipTotalHas||0)-costWork);o.averageWorkmanship=Number(o.amount||0)>0?Number(o.workmanshipTotalHas||0)/Number(o.amount||0):0;
-      goldBcStickyV8={openId:o.id,kind:kind.prefix,producer,costWork:g('boCostWork').value,profitPct:g('boProfitPct').value,saleWork:g('boSaleWork').value,banko:g('boBanko').value,model:g('boModel').value};
-      state.stocks.push(rec);addStockMove(rec,'AÇIK → BARKODLU','Açık Stok','Barkodlu Stok',`${qty(amount)} GR · ${rec.code} · ${rec.name} · Gelen işçilik ${qty3(costWorkUnit)} HAS/GR`);audit(`${rec.name}: ${rec.code} oluşturuldu · ${qty(amount)} GR · maliyet ${qty(costHas)} HAS`,'Barkod');closeModal();save();render();if(printAfter)setTimeout(()=>printLabels([rec.id]),180);toast(rec.code+' oluşturuldu'+(Number(o.amount||0)>0?' · sıradaki ürün için pencere açıldı (bitirmek için Vazgeç)':''));if(Number(o.amount||0)>0)setTimeout(()=>openBarcodeFromOpenStock(o.id),printAfter?260:60);else goldBcStickyV8=null;
+      goldBcStickyV8={openId:o.id,kind:kind.prefix,producer,workMode:wMode,costWork:g('boCostWork').value,profitPct:g('boProfitPct').value,saleWork:g('boSaleWork').value,banko:g('boBanko').value,model:g('boModel').value};
+      state.stocks.push(rec);addStockMove(rec,'AÇIK → BARKODLU','Açık Stok','Barkodlu Stok',`${qty(amount)} GR · ${rec.code} · ${rec.name} · Gelen işçilik ${qty3(costWorkUnit)} ${wU}`);audit(`${rec.name}: ${rec.code} oluşturuldu · ${qty(amount)} GR · maliyet ${qty(costHas)} HAS`,'Barkod');closeModal();save();render();if(printAfter)setTimeout(()=>printLabels([rec.id]),180);toast(rec.code+' oluşturuldu'+(Number(o.amount||0)>0?' · sıradaki ürün için pencere açıldı (bitirmek için Vazgeç)':''));if(Number(o.amount||0)>0)setTimeout(()=>openBarcodeFromOpenStock(o.id),printAfter?260:60);else goldBcStickyV8=null;
     },'YENİ KAYIT / BARKOD OLUŞTUR');
 
     const modalEl=document.querySelector('#modalRoot .modal');if(modalEl)modalEl.style.width='min(1120px,96vw)';
     const g=id=>document.getElementById(id);
     let pricingMode='percent';
     const recalc=()=>{
-      const amount=Number(g('boAmount')?.value||0),mal=calcHas(amount,purity),cw=amount*Number(g('boCostWork')?.value||0),cost=mal+cw;
-      let swUnit=Number(g('boSaleWork')?.value||0),sw=amount*swUnit,sale=mal+sw,pct=cost>0?(sale/cost-1)*100:0;
+      const amount=Number(g('boAmount')?.value||0),per=g('boWorkMode')?.value==='Adet İşçilik'?1:amount,mal=calcHas(amount,purity),cw=per*Number(g('boCostWork')?.value||0),cost=mal+cw;
+      let swUnit=Number(g('boSaleWork')?.value||0),sw=per*swUnit,sale=mal+sw,pct=cost>0?(sale/cost-1)*100:0;
       if(pricingMode==='percent'){
         const wantedPct=Number(g('boProfitPct')?.value||0),targetSale=Math.max(mal,cost*(1+wantedPct/100));
-        sw=Math.max(0,targetSale-mal);swUnit=amount>0?sw/amount:0;sale=mal+sw;pct=cost>0?(sale/cost-1)*100:0;
+        sw=Math.max(0,targetSale-mal);swUnit=per>0?sw/per:0;sale=mal+sw;pct=cost>0?(sale/cost-1)*100:0;
         g('boSaleWork').value=swUnit.toFixed(3);
         if(Math.abs(pct-wantedPct)>.01)g('boProfitPct').value=pct.toFixed(2);
       }else{
@@ -8199,16 +8201,19 @@ function stockSummaryView(){
     g('boSaleWork')?.addEventListener('input',()=>{pricingMode='work';recalc();});
     /* Satış fiyatı (HAS) elle yazılınca satış işçiliği = (fiyat − mal HAS) / gram; kâr % ondan hesaplanır. */
     g('boSale')?.addEventListener('focus',e=>{e.target.value=String(e.target.value||'').replace(/\s*HAS\s*$/i,'');try{e.target.select();}catch(_){}});
-    g('boSale')?.addEventListener('input',()=>{const v=Number(String(g('boSale').value||'').replace(/\s*HAS\s*$/i,'').replace(',','.'));const amount=Number(g('boAmount')?.value||0);if(!(v>=0)||!(amount>0))return;const mal=calcHas(amount,purity);g('boSaleWork').value=(Math.max(0,v-mal)/amount).toFixed(3);pricingMode='sale';recalc();});
+    g('boSale')?.addEventListener('input',()=>{const v=Number(String(g('boSale').value||'').replace(/\s*HAS\s*$/i,'').replace(',','.'));const amount=Number(g('boAmount')?.value||0);if(!(v>=0)||!(amount>0))return;const mal=calcHas(amount,purity),per=g('boWorkMode')?.value==='Adet İşçilik'?1:amount;g('boSaleWork').value=(Math.max(0,v-mal)/per).toFixed(3);pricingMode='sale';recalc();});
     g('boSale')?.addEventListener('blur',()=>{pricingMode='work';recalc();});
     ['boAmount','boCostWork'].forEach(id=>g(id)?.addEventListener('input',recalc));
+    /* İşçilik tipi: Birim = gram başı (toplam = gram × işçilik), Adet = ürün başı (toplam = yazılan işçilik). Değişince değer toplam korunarak çevrilir. */
+    const wmLabels=()=>{const ad=g('boWorkMode')?.value==='Adet İşçilik';if(g('boCostWorkLbl'))g('boCostWorkLbl').textContent=ad?'Gelen İşçilik (HAS/ADET)':'Gelen İşçilik (HAS/GR)';if(g('boSaleWorkLbl'))g('boSaleWorkLbl').textContent=ad?'Satış İşçilik (HAS/ADET)':'Satış İşçilik (HAS/GR)';};
+    g('boWorkMode')?.addEventListener('change',()=>{const amount=Number(g('boAmount')?.value||0),ad=g('boWorkMode').value==='Adet İşçilik';if(amount>0)['boCostWork','boSaleWork'].forEach(i=>{const v=Number(g(i).value||0);g(i).value=(ad?v*amount:v/amount).toFixed(3);});wmLabels();pricingMode='work';recalc();});
     g('boLabelPrice')?.addEventListener('input',e=>e.target.dataset.touched='1');
     if(!defaultKind){g('boProductKind').value='';g('boBarcode').value='';}
     const sticky=goldBcStickyV8&&goldBcStickyV8.openId===o.id?goldBcStickyV8:null;
     if(sticky){
       if(kinds.some(k=>k.prefix===sticky.kind)){g('boProductKind').value=sticky.kind;g('boBarcode').value=nextPusulaStockCodeV648(sticky.kind);}
       g('boProducer').value=sticky.producer||g('boProducer').value;g('boCostWork').value=sticky.costWork;g('boBanko').value=sticky.banko||'';g('boModel').value=sticky.model||'';
-      g('boProfitPct').value=sticky.profitPct;g('boSaleWork').value=sticky.saleWork;
+      if(sticky.workMode)g('boWorkMode').value=sticky.workMode;g('boProfitPct').value=sticky.profitPct;g('boSaleWork').value=sticky.saleWork;
       setTimeout(()=>{const a=g('boAmount');if(a){a.focus();a.select();}},50);
       /* seri modda gramı yazıp Enter → kaydet */
       g('boAmount')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();document.getElementById('modalConfirm')?.click();}},true);
@@ -8230,7 +8235,8 @@ function stockSummaryView(){
     g('boPrevV8')?.addEventListener('click',()=>navBc(-1));g('boNextV8')?.addEventListener('click',()=>navBc(1));
     if(ed){
       if(kinds.some(k=>k.prefix===ed.group))g('boProductKind').value=ed.group;
-      const ea=stockAmount(ed),cwU=Number(ed.workmanshipEntryValue??(ea?stockWorkmanshipHas(ed)/ea:0)),swU=Number(ed.saleWorkmanshipUnit??(ea?Math.max(0,Number(ed.saleHas||0)-stockHas(ed))/ea:0));
+      const ea=stockAmount(ed),adE=ed.workmanshipMode==='Adet İşçilik',cwU=Number(ed.workmanshipEntryValue??(adE?stockWorkmanshipHas(ed):ea?stockWorkmanshipHas(ed)/ea:0)),swTot=Number(ed.saleWorkmanshipTotalHas??Math.max(0,Number(ed.saleHas||0)-stockHas(ed))),swU=adE?Number(ed.saleWorkmanshipEntryValue??swTot):Number(ed.saleWorkmanshipUnit??(ea?swTot/ea:0));
+      g('boWorkMode').value=adE?'Adet İşçilik':'Birim İşçilik';
       g('boBarcode').value=ed.code||ed.barcode||'';g('boAmount').value=String(ea);g('boProducer').value=ed.producer||ed.supplier||'';g('boOriginalCode').value=ed.originalCode||'';g('boModel').value=ed.model||'';g('boBanko').value=ed.banko||ed.showcase||'';
       g('boCostWork').value=cwU.toFixed(3);g('boSaleWork').value=swU.toFixed(3);pricingMode='work';
       if(Number(ed.labelPriceHas||0)>0){g('boLabelPrice').value=hasR2(ed.labelPriceHas).toFixed(2);g('boLabelPrice').dataset.touched='1';}
@@ -8249,7 +8255,7 @@ function stockSummaryView(){
         goldBcStickyV8=null;closeModal();setTimeout(()=>openBarcodeFromOpenStock(hit.openSourceId,hit.id),30);
       });
     }
-    recalc();
+    wmLabels();recalc();
   }
   /* Açık stok listesine girmeden altın barkod ekranı: son kullanılan açık stok (yoksa ilk uygun) ile açılır; kaynak pencerede değiştirilir. */
   function openGoldBarcodeQuickV8(){
