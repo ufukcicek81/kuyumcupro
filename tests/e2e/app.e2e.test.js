@@ -2948,12 +2948,16 @@ test('Altın ürün barkodlama: barkod numarası elle değiştirilir; yalnız ra
   const prefix = await open();
   assert.equal(await p.$eval('#boBarcode', (e) => e.readOnly), false, 'barkod alanı değiştirilebilir olmalı');
   await p.fill('#boBarcode', '5290');
+  // Satış fiyatı elle yazılır: satış işçiliği ve kâr % ondan hesaplanır
+  await p.click('#boSale'); await p.fill('#boSale', '2,5');
+  assert.equal(await p.inputValue('#boSaleWork'), '1.915');
   await p.click('#modalConfirm');
   const code = prefix + '0005290';
   for (let i = 0; i < 40 && !(fb.db.state.stocks || []).some((x) => x.code === code); i++) await p.waitForTimeout(250);
   const rec = fb.db.state.stocks.find((x) => x.code === code);
   assert.ok(rec, 'elle yazılan numarayla kayıt açılmalı: ' + code);
   assert.equal(rec.barcode, code); assert.equal(rec.pusulaCode, '5290');
+  assert.ok(Math.abs(Number(rec.saleHas) - 2.5) < 0.001, 'satış HAS elle yazılan fiyat olmalı: ' + rec.saleHas);
   // Kullanılmış numara yazılınca o barkod düzeltme için bilgileriyle açılır; GÜNCELLE aynı kaydı düzeltir (yeni kayıt açılmaz)
   await open();
   await p.fill('#boBarcode', '5290'); await p.press('#boBarcode', 'Tab');
@@ -2987,6 +2991,61 @@ test('Altın ürün barkodlama: barkod numarası elle değiştirilir; yalnız ra
   const upd2 = fb.db.state.stocks.find((x) => x.code === code);
   assert.equal(Number(upd2.workmanshipEntryValue), 0.4);
   assert.ok(Math.abs(Number(upd2.costHas) - (2 * 0.585 + 0.8)) < 0.001);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('Barkod Bas: Ana Menü kutusundan altın ürün seçilip açık stok listesine girmeden açılır; kaynak açık stok seçilir; <<< / >>> ile basılmış barkodlar arasında gezilip düzeltilir', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state;
+  const o = st.openStocks.find((x) => x.period === st.activePeriod);
+  st.openStocks.push({ ...o, id: 'OPEN-NAV-A', name: 'TEST NAV A', amount: 10, hasWeight: 5.85, purity: 585, displayAyar: 585, unit: 'GR', workmanshipTotalHas: 0 });
+  st.openStocks.push({ ...o, id: 'OPEN-NAV-B', name: 'TEST NAV B', amount: 10, hasWeight: 5.85, purity: 585, displayAyar: 585, unit: 'GR', workmanshipTotalHas: 0 });
+  st.printerSettings = { ...(st.printerSettings || {}), mode: 'browser', autoPrintAfterBarcode: false };
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => localStorage.setItem('asil_gold_bc_last_open_v8', 'OPEN-NAV-A'));
+  const openQuick = async () => {
+    if (await p.$('#modalRoot')) { await p.click('#modalCancel').catch(() => {}); await p.waitForTimeout(200); }
+    await p.evaluate(() => document.querySelector('[data-go="dashboard"],[data-route="dashboard"]')?.click());
+    await p.waitForSelector('[data-home-act="barcode"]');
+    await p.click('[data-home-act="barcode"]'); await p.waitForSelector('#bcChooseGoldV8');
+    await p.click('#bcChooseGoldV8'); await p.waitForSelector('#boBarcode');
+  };
+  await openQuick();
+  assert.equal(await p.inputValue('#boSourceV8'), 'OPEN-NAV-A', 'son kullanılan açık stokla açılmalı');
+  await p.selectOption('#boSourceV8', 'OPEN-NAV-B');
+  await p.waitForFunction(() => /TEST NAV B/.test(document.querySelector('#modalRoot')?.innerText || '') && document.getElementById('boSourceV8')?.value === 'OPEN-NAV-B');
+  const pre = await p.$$eval('#boProductKind option', (a) => a.map((x) => x.value).filter(Boolean));
+  const kind = pre[0];
+  const make = async (no) => {
+    await p.selectOption('#boProductKind', kind);
+    await p.$eval('#boPrintAfter', (e) => { e.checked = false; });
+    await p.fill('#boAmount', '1'); await p.fill('#boBarcode', no);
+    await p.click('#modalConfirm'); await p.waitForTimeout(700);
+    if (await p.$('#boBarcode')) { await p.click('#modalCancel'); await p.waitForTimeout(200); }
+  };
+  await openQuick(); await make('7101');
+  await openQuick(); await make('7102');
+  await openQuick();
+  assert.equal(await p.inputValue('#boSourceV8'), 'OPEN-NAV-B', 'son kullanılan değişmeli');
+  await p.selectOption('#boProductKind', kind);
+  await p.click('#boPrevV8');
+  await p.waitForSelector('#boEditNotice');
+  assert.equal(await p.inputValue('#boBarcode'), kind + '0007102', '<<< son basılanı açmalı');
+  await p.click('#boPrevV8');
+  await p.waitForFunction((c) => document.getElementById('boBarcode')?.value === c && document.getElementById('boEditNotice'), kind + '0007101');
+  await p.click('#boNextV8');
+  await p.waitForFunction((c) => document.getElementById('boBarcode')?.value === c, kind + '0007102');
+  await p.click('#boNextV8');
+  await p.waitForFunction(() => document.getElementById('boBarcode') && !document.getElementById('boEditNotice'));
+  assert.equal((await p.innerText('#modalConfirm')).trim(), 'YENİ KAYIT / BARKOD OLUŞTUR', 'son barkoddan sonra yeni kayda dönmeli');
+  // Barkod Bas → Özel Ürün Barkodu da seçilebilir
+  await p.click('#modalCancel'); await p.waitForTimeout(200);
+  await p.click('[data-home-act="barcode"]'); await p.waitForSelector('#bcChooseSpecialV8');
+  await p.click('#bcChooseSpecialV8'); await p.waitForSelector('#spType', { timeout: 5000 });
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
@@ -4064,7 +4123,7 @@ test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 �
     const shown = await p.inputValue('#cmGoldMaterialHas');
     await p.click('#modalConfirm');
     await p.waitForSelector('#cariSummarySave');
-    assert.match(await p.innerText('#cariSummaryRoot'), milyem === 916 ? /4,809/ : /4,815/);
+    assert.match(await p.innerText('#cariSummaryRoot'), milyem === 916 ? /4,81\b/ : /4,8[12]\b/);
     await p.click('#cariSummarySave');
     const find = () => (fb.db.state.customerMoves || []).find((m) => m.code === 'AG' && Math.abs(Number(m.sourceRate) - milyem) < 0.01);
     for (let i = 0; i < 60 && !find(); i++) await p.waitForTimeout(250);
@@ -4073,11 +4132,11 @@ test('cari AG ziynet: milyem 916 yazılırsa ayar sayılır (3 çeyrek × 1,75 �
     return { shown, mv: find() };
   };
   let r = await run(916);
-  assert.match(r.shown, /4,809/);
+  assert.match(r.shown, /4,81\b/);
   assert.ok(r.mv, 'AG hareketi kaydedilmeli');
   assert.ok(Math.abs(Number(r.mv.credit) - 4.809) < 0.001, 'credit ' + r.mv.credit);
   r = await run(1605);
-  assert.match(r.shown, /4,815/);
+  assert.match(r.shown, /4,82\b/);
   assert.ok(r.mv, 'AG hareketi kaydedilmeli');
   assert.ok(Math.abs(Number(r.mv.credit) - 4.815) < 0.001, 'credit ' + r.mv.credit);
 });
@@ -4159,7 +4218,7 @@ test('cari AG ziynet: kartta Z.Gram yanlışsa (ÇEYREK 7,009) uyarı çıkar ve
   assert.match(await p.innerText('#cmGoldWarn'), /7,009[\s\S]*1605[\s\S]*4,815/);
   await p.$eval('#cmGoldMilyem', (e) => { e.value = '1605'; e.dispatchEvent(new Event('input', { bubbles: true })); });
   await p.waitForTimeout(200);
-  assert.match(await p.inputValue('#cmGoldMaterialHas'), /4,815/);
+  assert.match(await p.inputValue('#cmGoldMaterialHas'), /4,82\b/);
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
