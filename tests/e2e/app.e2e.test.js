@@ -2948,12 +2948,16 @@ test('Altın ürün barkodlama: barkod numarası elle değiştirilir; yalnız ra
   const prefix = await open();
   assert.equal(await p.$eval('#boBarcode', (e) => e.readOnly), false, 'barkod alanı değiştirilebilir olmalı');
   await p.fill('#boBarcode', '5290');
+  // Satış fiyatı elle yazılır: satış işçiliği ve kâr % ondan hesaplanır
+  await p.click('#boSale'); await p.fill('#boSale', '2,5');
+  assert.equal(await p.inputValue('#boSaleWork'), '1.915');
   await p.click('#modalConfirm');
   const code = prefix + '0005290';
   for (let i = 0; i < 40 && !(fb.db.state.stocks || []).some((x) => x.code === code); i++) await p.waitForTimeout(250);
   const rec = fb.db.state.stocks.find((x) => x.code === code);
   assert.ok(rec, 'elle yazılan numarayla kayıt açılmalı: ' + code);
   assert.equal(rec.barcode, code); assert.equal(rec.pusulaCode, '5290');
+  assert.ok(Math.abs(Number(rec.saleHas) - 2.5) < 0.001, 'satış HAS elle yazılan fiyat olmalı: ' + rec.saleHas);
   // Kullanılmış numara yazılınca o barkod düzeltme için bilgileriyle açılır; GÜNCELLE aynı kaydı düzeltir (yeni kayıt açılmaz)
   await open();
   await p.fill('#boBarcode', '5290'); await p.press('#boBarcode', 'Tab');

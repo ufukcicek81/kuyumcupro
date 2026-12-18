@@ -8147,7 +8147,7 @@ function stockSummaryView(){
       <div class="labelled"><label>Satış Kârı %</label><input id="boProfitPct" class="input" type="number" step="0.01" value="0"><small>Yüzdeyi yazınca satış HAS ve işçilik otomatik hesaplanır.</small></div>
       <div class="labelled"><label>Satış İşçilik (HAS/GR)</label><input id="boSaleWork" class="input" type="number" step="0.001" min="0" value="${defaultWork.toFixed(3)}"><small>İstersen burayı da elle değiştir; yüzde otomatik yenilenir.</small></div>
       <div class="labelled"><label>Satış İşçilik Toplam</label><input id="boSaleWorkTotal" class="input" readonly></div>
-      <div class="labelled"><label>Satış Fiyatı (HAS)</label><input id="boSale" class="input" readonly></div>
+      <div class="labelled"><label>Satış Fiyatı (HAS)</label><input id="boSale" class="input" inputmode="decimal" autocomplete="off"><small>Satış fiyatını yazarsanız işçilik ve kâr % kendisi hesaplanır.</small></div>
       <div class="labelled"><label>İşçilik Kârı (HAS)</label><input id="boWorkProfit" class="input" readonly></div>
       <div class="labelled"><label>Etiket Fiyatı (HAS)</label><input id="boLabelPrice" class="input" type="number" step="0.001" min="0"></div>
       <div class="labelled span-2"><label><input id="boPrintAfter" type="checkbox" ${printerSettings().autoPrintAfterBarcode?'checked':''}> Kaydettikten sonra etiketi doğrudan yazdır</label></div>
@@ -8190,12 +8190,16 @@ function stockSummaryView(){
       }else{
         g('boProfitPct').value=pct.toFixed(2);
       }
-      g('boMaterialHas').value=hasR2(mal).toFixed(2)+' HAS';g('boCostWorkTotal').value=hasR2(cw).toFixed(2)+' HAS';g('boCost').value=hasR2(cost).toFixed(2)+' HAS';g('boSaleWorkTotal').value=hasR2(sw).toFixed(2)+' HAS';g('boSale').value=hasR2(sale).toFixed(2)+' HAS';g('boWorkProfit').value=(hasR2(sale)-hasR2(cost)).toFixed(2)+' HAS';
+      g('boMaterialHas').value=hasR2(mal).toFixed(2)+' HAS';g('boCostWorkTotal').value=hasR2(cw).toFixed(2)+' HAS';g('boCost').value=hasR2(cost).toFixed(2)+' HAS';g('boSaleWorkTotal').value=hasR2(sw).toFixed(2)+' HAS';if(pricingMode!=='sale')g('boSale').value=hasR2(sale).toFixed(2)+' HAS';g('boWorkProfit').value=(hasR2(sale)-hasR2(cost)).toFixed(2)+' HAS';
       if(!g('boLabelPrice').dataset.touched)g('boLabelPrice').value=hasR2(sale*Number(printerSettings().labelPriceMultiplier||1.12)).toFixed(2);
     };
     g('boProductKind')?.addEventListener('change',()=>{const p=String(g('boProductKind').value||'').trim();g('boBarcode').value=p?nextPusulaStockCodeV648(p):'';});
     g('boProfitPct')?.addEventListener('input',()=>{pricingMode='percent';recalc();});
     g('boSaleWork')?.addEventListener('input',()=>{pricingMode='work';recalc();});
+    /* Satış fiyatı (HAS) elle yazılınca satış işçiliği = (fiyat − mal HAS) / gram; kâr % ondan hesaplanır. */
+    g('boSale')?.addEventListener('focus',e=>{e.target.value=String(e.target.value||'').replace(/\s*HAS\s*$/i,'');try{e.target.select();}catch(_){}});
+    g('boSale')?.addEventListener('input',()=>{const v=Number(String(g('boSale').value||'').replace(/\s*HAS\s*$/i,'').replace(',','.'));const amount=Number(g('boAmount')?.value||0);if(!(v>=0)||!(amount>0))return;const mal=calcHas(amount,purity);g('boSaleWork').value=(Math.max(0,v-mal)/amount).toFixed(3);pricingMode='sale';recalc();});
+    g('boSale')?.addEventListener('blur',()=>{pricingMode='work';recalc();});
     ['boAmount','boCostWork'].forEach(id=>g(id)?.addEventListener('input',recalc));
     g('boLabelPrice')?.addEventListener('input',e=>e.target.dataset.touched='1');
     if(!defaultKind){g('boProductKind').value='';g('boBarcode').value='';}
