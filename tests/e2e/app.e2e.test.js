@@ -3050,6 +3050,50 @@ test('Barkod Bas: Ana Menü kutusundan altın ürün seçilip açık stok listes
   await p.context().close();
 });
 
+test('Altın barkod: Adet İşçilik seçilince işçilik ürün başına toplam alınır (gramla çarpılmaz); düzeltmede tip korunur', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state;
+  const o = st.openStocks.find((x) => x.period === st.activePeriod);
+  st.openStocks.push({ ...o, id: 'OPEN-AD-T', name: 'TEST ADET', amount: 10, hasWeight: 5.85, purity: 585, displayAyar: 585, unit: 'GR', workmanshipTotalHas: 0 });
+  st.printerSettings = { ...(st.printerSettings || {}), mode: 'browser', autoPrintAfterBarcode: false };
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => document.querySelector('[data-route="barcode"],[data-go="barcode"]').click());
+  await p.click('[data-bc-view="gold"]');
+  await p.click('[data-barcode-open="OPEN-AD-T"]'); await p.waitForSelector('#boBarcode');
+  const pre = await p.$$eval('#boProductKind option', (a) => a.map((x) => x.value).filter(Boolean));
+  await p.selectOption('#boProductKind', pre[0]);
+  await p.$eval('#boPrintAfter', (e) => { e.checked = false; });
+  await p.fill('#boAmount', '2');
+  await p.selectOption('#boWorkMode', 'Adet İşçilik');
+  assert.match(await p.innerText('#boCostWorkLbl'), /HAS\/ADET/);
+  await p.fill('#boCostWork', '0.5'); await p.fill('#boSaleWork', '1');
+  assert.match(await p.inputValue('#boCost'), /^1\.67/);
+  assert.match(await p.inputValue('#boSale'), /^2\.17/);
+  await p.fill('#boBarcode', '6601');
+  await p.click('#modalConfirm');
+  const code = pre[0] + '0006601';
+  for (let i = 0; i < 40 && !(fb.db.state.stocks || []).some((x) => x.code === code); i++) await p.waitForTimeout(250);
+  const rec = fb.db.state.stocks.find((x) => x.code === code);
+  assert.equal(rec.workmanshipMode, 'Adet İşçilik');
+  assert.equal(Number(rec.workmanshipEntryValue), 0.5);
+  assert.ok(Math.abs(Number(rec.workmanshipTotalHas) - 0.5) < 1e-9);
+  assert.ok(Math.abs(Number(rec.costHas) - 1.67) < 0.001 && Math.abs(Number(rec.saleHas) - 2.17) < 0.001);
+  // Düzeltmede tip ve ürün başı değer gelir
+  if (await p.$('#boBarcode')) { await p.click('#modalCancel'); await p.waitForTimeout(200); }
+  await p.click('[data-barcode-open="OPEN-AD-T"]'); await p.waitForSelector('#boBarcode');
+  await p.selectOption('#boProductKind', pre[0]);
+  await p.fill('#boBarcode', '6601'); await p.press('#boBarcode', 'Tab');
+  await p.waitForSelector('#boEditNotice');
+  assert.equal(await p.inputValue('#boWorkMode'), 'Adet İşçilik');
+  assert.equal(Number(await p.inputValue('#boCostWork')), 0.5);
+  assert.equal(Number(await p.inputValue('#boSaleWork')), 1);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('Barkodlu stok: son barkodlanan en üstte; satırda Etiket Bas; "etiketi yazdır" seçimi hatırlanır; Ürün Barkodlama\'da Son Barkodlananlar', async () => {
   const fb = createFakeFirebase();
   let p = await newDevice(browser, appUrl, fb);
