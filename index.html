@@ -6324,6 +6324,7 @@ function stockSummaryView(){
       if(amt<-tol)add('Açık stok','',o.productCode,o.name,`Miktar eksi: ${qty(amt)} ${adet?'ADET':'GR'}.`);
       if(has<-tol)add('Açık stok','',o.productCode,o.name,`HAS eksi: ${qty(has)}.`);
       if(!adet&&Number(o.displayAyar||0)>1000)add('Açık stok','',o.productCode,o.name,`Ayar ${qty(o.displayAyar)}: 1000'den büyük olamaz.`);
+      {const ck=openCostCheckV8(o);if(ck.level!=='ok'&&Math.abs(amt)>tol)add('Açık stok','',o.productCode,o.name,`Birim maliyet ${qty3(openUnitCostHas(o))} HAS: ${ck.text}. Stok → ALTIN STOKLARI → Açılış Maliyet HAS ile düzeltin.`);}
       if(gram>0&&has>gram+tol)add('Açık stok','',o.productCode,o.name,`HAS (${qty(has)}) gramdan (${qty(gram)}) fazla: milyem 1000'i geçmiş gibi.`);
       if(adet&&amt>0&&!(zg>0))add('Açık stok','',o.productCode,o.name,'Adetli stokta Z. Gram / Adet yok.');
     });
@@ -7989,12 +7990,52 @@ function stockSummaryView(){
     g('scvIn').addEventListener('input',()=>{inTouched=true;info();});
     ['scvFrom','scvTo'].forEach(id=>g(id).addEventListener('change',info));info();
   }
+  /* Açık stok maliyet kontrolü: birim maliyet, birimdeki saf altın değeriyle (HAS) karşılaştırılır.
+     0 / altın değerinin altında = kesin hatalı (kırmızı), %25'ten fazla üstünde = şüpheli (turuncu). Hiçbir şey kendiliğinden değişmez. */
+  function openGoldPerUnitV8(o){
+    const amt=Number(o?.amount||0),has=Number(o?.hasWeight||0);if(amt>0&&has>0)return has/amt;
+    const card=getStockCard(o?.stockCardId)||{},pu=Number(o?.purity||card.purity||card.karat||0)/1000,adet=String(o?.unit||'').toUpperCase()==='ADET',zg=Number(o?.zGram||card.zGram||0);
+    if(adet){const fm=Number(card.fixedMilyem||0);if(fm>1000)return fm/1000;return zg>0&&pu>0?zg*pu:0;}
+    return pu;
+  }
+  function openCostCheckV8(o,cost){
+    const c=Number(cost??openUnitCostHas(o)),g=openGoldPerUnitV8(o);
+    if(!(c>0))return {level:'bad',text:'Maliyet yok (0)'};
+    if(g>0&&c<g*0.98)return {level:'bad',text:`Altın değerinin (${qty3(g)}) altında`};
+    if(g>0&&c>g*1.25)return {level:'warn',text:`Çok yüksek (altın değeri ${qty3(g)})`};
+    return {level:'ok',text:'Uygun'};
+  }
   function openOpeningCostEditor(){
     const rows=(state.openStocks||[]).filter(x=>x.period===state.activePeriod);
-    modal('Açılış / Barkodsuz Stok Maliyet HAS',`<div class="notice"><strong>Kâr hesabının temeli:</strong> Buradaki değer fiziksel saflık değil, ürünün size geliş maliyetidir. Örn. Çeyrek 1,630 HAS/adet; 24 Ayar 1 Gram 1,002 HAS/adet; 22 Ayar 1 Gram 0,930 HAS/adet; 22 Bilezik 0,926 HAS/gram.</div><div class="table-wrap" style="margin-top:12px;max-height:58vh"><table class="table"><thead><tr><th>Ürün</th><th>Birim</th><th class="num">Mevcut</th><th class="num">Mal HAS</th><th class="num">Maliyet HAS / Birim</th><th class="num">Toplam Maliyet HAS</th></tr></thead><tbody>${rows.map((o,i)=>`<tr><td><strong>${esc(o.name)}</strong></td><td>${esc(o.unit||'')}</td><td class="num">${qty(o.amount)}</td><td class="num">${qty(o.hasWeight)}</td><td><input class="input open-cost-rate" data-open-cost-id="${o.id}" type="number" step="0.0001" value="${openUnitCostHas(o).toFixed(4)}"></td><td class="num" id="openCostTotal${i}">${qty(openInventoryCostHas(o))}</td></tr>`).join('')}</tbody></table></div>`,()=>{
+    const col={bad:'#c0262d',warn:'#c26a00',ok:'#16803c'};
+    const checks=rows.map(o=>openCostCheckV8(o)),badN=checks.filter(c=>c.level!=='ok').length;
+    const fixList=(state.sales||[]).filter(s=>s.period===state.activePeriod&&!s.cancelled&&!/iptal/i.test(String(s.status||''))).map(s=>({s,plan:saleCostRecalcPlanV7(s)})).filter(x=>x.plan.length);
+    modal('Açılış / Barkodsuz Stok Maliyet HAS',`<div class="notice"><strong>Kâr hesabının temeli:</strong> Buradaki değer fiziksel saflık değil, ürünün size geliş maliyetidir. Örn. Çeyrek 1,630 HAS/adet; 24 Ayar 1 Gram 1,002 HAS/adet; 22 Ayar 1 Gram 0,930 HAS/adet; 22 Bilezik 0,926 HAS/gram.</div>
+      <div id="openCostSummaryV8" style="margin-top:8px;font-weight:800;color:${badN?col.bad:col.ok}">${badN?`⚠ ${badN} üründe maliyet kontrol edilmeli (kırmızı: kesin hatalı, turuncu: şüpheli).`:'✓ Bütün maliyetler uygun görünüyor.'}</div>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="openCostOnlyBadV8" ${badN?'checked':''}> Yalnız sorunlu satırları göster</label>
+      <div class="table-wrap" style="margin-top:8px;max-height:52vh"><table class="table"><thead><tr><th>Ürün</th><th>Birim</th><th class="num">Mevcut</th><th class="num">Mal HAS</th><th class="num">Altın değeri / birim</th><th class="num">Önerilen</th><th class="num">Maliyet HAS / Birim</th><th class="num">Toplam Maliyet HAS</th><th>Durum</th></tr></thead><tbody>${rows.map((o,i)=>{const ck=checks[i],sug=suggestedOpenUnitCostHas(o),g=openGoldPerUnitV8(o);return `<tr data-open-cost-row="${o.id}" data-level="${ck.level}"><td><strong>${esc(o.name)}</strong></td><td>${esc(o.unit||'')}</td><td class="num">${qty(o.amount)}</td><td class="num">${qty(o.hasWeight)}</td><td class="num">${g>0?qty3(g):'—'}</td><td class="num">${sug>0?`${qty3(sug)} <button class="btn btn-outline btn-sm" type="button" data-open-cost-sug="${o.id}" data-sug="${sug.toFixed(4)}" title="Önerilen değeri kutuya yazar; kaydetmek için MALİYETLERİ KAYDET">Öneriyi yaz</button>`:'—'}</td><td><input class="input open-cost-rate" data-open-cost-id="${o.id}" type="number" step="0.0001" value="${openUnitCostHas(o).toFixed(4)}"></td><td class="num" id="openCostTotal${i}">${qty(openInventoryCostHas(o))}</td><td data-open-cost-state="${o.id}" style="font-weight:800;color:${col[ck.level]}">${esc(ck.text)}</td></tr>`;}).join('')}</tbody></table></div>
+      <div class="section-head" style="margin-top:14px"><h3>Geçmiş satışları düzelt</h3><span>${fixList.length} fiş</span></div>
+      <div class="muted" style="margin-bottom:6px">Bu dönemde barkodsuz satırının maliyeti <b>şu anki</b> birim maliyetten farklı olan fişler. Önce yukarıdaki maliyetleri düzeltip kaydedin, sonra buradan fişleri düzeltin. Satış tutarı, stok ve kasa değişmez; yalnız kâr düzelir.</div>
+      <div class="table-wrap" style="max-height:30vh"><table class="table" id="openCostSalesV8"><thead><tr><th><input type="checkbox" id="openCostSalesAllV8"></th><th>Tarih</th><th>Fiş</th><th>Ürün</th><th class="num">Eski maliyet</th><th class="num">Yeni maliyet</th><th></th></tr></thead><tbody>${fixList.map(({s,plan})=>`<tr><td><input type="checkbox" data-open-cost-sale="${esc(s.id)}"></td><td>${esc(trDate(s.date))}</td><td>${esc(s.docNo||s.id)}</td><td>${plan.map(x=>esc(x.name)).join(', ')}</td><td class="num">${qty(plan.reduce((n,x)=>n+x.oldC,0))}</td><td class="num"><strong>${qty(plan.reduce((n,x)=>n+x.newC,0))}</strong></td><td><button class="btn btn-outline btn-sm" type="button" data-open-cost-fix="${esc(s.id)}">Düzelt</button></td></tr>`).join('')||'<tr><td colspan="7" class="muted">Düzeltilecek fiş yok</td></tr>'}</tbody></table></div>
+      ${fixList.length?'<div style="margin-top:8px;text-align:right"><button class="btn btn-outline" type="button" id="openCostSalesFixV8">Seçilen fişleri düzelt</button></div>':''}`,()=>{
       document.querySelectorAll('.open-cost-rate').forEach(inp=>{const o=state.openStocks.find(x=>x.id===inp.dataset.openCostId);if(!o)return;const v=Math.max(0,Number(inp.value||0));o.inventoryUnitCostHas=v;o.openingUnitCostHas=v;o.openingCostHas=Number(o.amount||0)*v;o.costBasisSource='Kullanıcı tarafından düzenlendi';});
-      audit('Barkodsuz stok açılış maliyet HAS oranları güncellendi','Stok');closeModal();save();render();
+      audit('Barkodsuz stok açılış maliyet HAS oranları güncellendi','Stok');closeModal();save();render();toast('Maliyetler kaydedildi');setTimeout(openOpeningCostEditor,80);
     },'MALİYETLERİ KAYDET');
+    const m=document.querySelector('#modalRoot .modal');if(m){m.style.maxWidth='1200px';m.style.width='96vw';}
+    const filt=()=>{const only=document.getElementById('openCostOnlyBadV8')?.checked;document.querySelectorAll('[data-open-cost-row]').forEach(tr=>{tr.style.display=only&&tr.dataset.level==='ok'?'none':'';});};
+    document.getElementById('openCostOnlyBadV8')?.addEventListener('change',filt);filt();
+    const live=inp=>{const o=state.openStocks.find(x=>x.id===inp.dataset.openCostId);if(!o)return;const ck=openCostCheckV8(o,Number(inp.value||0)),cell=document.querySelector(`[data-open-cost-state="${o.id}"]`);if(cell){cell.textContent=ck.text;cell.style.color=col[ck.level];}};
+    document.querySelectorAll('.open-cost-rate').forEach(inp=>inp.addEventListener('input',()=>live(inp)));
+    document.querySelectorAll('[data-open-cost-sug]').forEach(b=>b.addEventListener('click',()=>{const inp=document.querySelector(`.open-cost-rate[data-open-cost-id="${b.dataset.openCostSug}"]`);if(inp){inp.value=b.dataset.sug;live(inp);inp.focus();}}));
+    const fixOne=s=>{const plan=saleCostRecalcPlanV7(s);if(!plan.length)return 0;const rate=Number(s.hasBuyRateAtSale||historicalHasRate(s.date,'buy')||state.prices.has?.buy||1),delta=plan.reduce((n,x)=>n+x.newC-x.oldC,0);
+      plan.forEach(x=>{const l=s.lines[x.i];l.costHas=x.newC;l.cost=x.newC*rate;l.belowCost=belowCostInfo(Number(l.saleHas||0),x.newC).isBelow;});
+      if(Number.isFinite(Number(s.costHas)))s.costHas=Number(s.costHas)+delta;if(Number.isFinite(Number(s.cost)))s.cost=Number(s.cost)+delta*rate;if(Number.isFinite(Number(s.profitHas)))s.profitHas=Number(s.profitHas)-delta;
+      s.costRecalculatedAt=now();s.costRecalculatedBy=session.name;audit(`${s.docNo||s.id} maliyeti yeniden hesaplandı (${delta>0?'+':''}${qty(delta)} HAS maliyet)`,'Satış');return 1;};
+    document.querySelectorAll('[data-open-cost-fix]').forEach(b=>b.addEventListener('click',()=>{closeModal();openSaleCostRecalcV7(b.dataset.openCostFix);}));
+    document.getElementById('openCostSalesAllV8')?.addEventListener('change',e=>document.querySelectorAll('[data-open-cost-sale]').forEach(c=>{c.checked=e.target.checked;}));
+    document.getElementById('openCostSalesFixV8')?.addEventListener('click',()=>{const ids=[...document.querySelectorAll('[data-open-cost-sale]:checked')].map(c=>c.dataset.openCostSale);if(!ids.length)return toast('Önce fiş seçin','err');
+      if(!confirm(`${ids.length} fişin barkodsuz satır maliyeti şu anki birim maliyete göre yeniden yazılacak. Satış tutarı, stok ve kasa değişmez. Devam edilsin mi?`))return;
+      let n=0;ids.forEach(id=>{const s=state.sales.find(x=>x.id===id);if(s)n+=fixOne(s);});save();closeModal();render();toast(`${n} fişin maliyeti düzeltildi`);setTimeout(openOpeningCostEditor,80);});
   }
   function stockFormBody(){
     return `<div class="form-grid"><div class="labelled"><label>Ürün Tipi</label><select id="nsProductType" class="select">${state.definitions.productTypes.map(x=>`<option>${esc(x)}</option>`).join('')}</select></div><div class="labelled span-2"><label>Stok Kartı / Şablon</label><select id="nsStockCard" class="select"><option value="">— Seç —</option>${state.stockCardsMaster.map(c=>`<option value="${c.id}">${esc(c.pusulaCode)} · ${esc(c.name)}</option>`).join('')}</select></div><div class="labelled"><label>Pusula Kod Eşleştirme</label><input id="nsPusula" class="input"></div>
@@ -11572,7 +11613,7 @@ function stockSummaryView(){
     const fmt=v=>Number(v).toLocaleString('tr-TR',{maximumFractionDigits:3});
     return `${l.name||''} (${[g>0?fmt(g)+' gr':'',ayar,fmt(has)+' has'].filter(Boolean).join(' · ')})`;
   }
-  function invoiceLineHasV7(l){if(Number(l.hasWeight)>0)return Number(l.hasWeight);if(l.stockId){const s=state.stocks.find(x=>x.id===l.stockId);if(s)return stockHas(s);}return calcHas(Number(l.weight||l.qty||0),l.karat);}
+  function invoiceLineHasV7(l){if(Number(l.hasWeight)>0)return Number(l.hasWeight);if(l.stockId){const s=state.stocks.find(x=>x.id===l.stockId);if(s)return stockHas(s);}/* 1000'den büyük milyem = adet başı HAS × 1000 (10 gr külçe 9950, 5 gr 4975, çeyrek 1605): gramla değil adetle çarpılır */const k=Number(String(l.karat??'').replace(',','.'));if(k>1000)return Number(l.count||l.qty||1)*k/1000;return calcHas(Number(l.weight||l.qty||0),l.karat);}
   /* Gümüş (808 özel matrah): matrah = satış − gümüş bedeli. Gümüş bedeli = gram × gümüş gram fiyatı
      (Fatura > Entegrasyon Ayarları; boşsa fiyat listesindeki gümüş alış fiyatı). Fiyat yoksa 0 kalır ve taslakta uyarılır. */
   function invoiceSilverRateV7(){const v=Number(String(state.invoiceSettings?.silverGramTl??'').replace(',','.'));if(v>0)return v;const it=(state.prices?.items||[]).find(x=>/^(GMS|GUMUS|GÜMÜŞ)$/i.test(String(x.code||''))||/GÜMÜŞ|GUMUS/i.test(String(x.name||'')));return Number(it?.buy||0)||0;}
