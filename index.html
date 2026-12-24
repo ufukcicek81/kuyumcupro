@@ -3353,6 +3353,8 @@ window.PUSULA_INITIAL_STATE={"meta":{"version":4.3,"createdAt":"2026-09-17T09:00
   function uniqueValues(arr){ return [...new Set(arr.filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'tr')); }
   function purityFactor(purity){ return Number(purity||0)/1000; }
   function calcHas(net,purity){ return Number((Number(net||0)*purityFactor(purity)).toFixed(4)); }
+  /* Adet / gram miktarın HAS'ı. Milyem 1000'den büyükse adet başı HAS × 1000 demektir (çeyrek 1605, 5 gr külçe 4975, 10 gr 9950): adetle çarpılır, gramla değil. */
+  function unitsHasV8(n,unit,zGram,purity){const p=Number(purity||0);if(p>1000)return Number((Number(n||0)*p/1000).toFixed(4));return calcHas(String(unit||'').toUpperCase()==='ADET'?Number(n||0)*Number(zGram||0):Number(n||0),p);}
   function eanCheckDigit(first12){
     const d=String(first12).replace(/\D/g,'').padStart(12,'0').slice(-12).split('').map(Number);
     const sum=d.reduce((a,n,i)=>a+n*(i%2===0?1:3),0); return (10-(sum%10))%10;
@@ -6325,6 +6327,7 @@ function stockSummaryView(){
       if(has<-tol)add('Açık stok','',o.productCode,o.name,`HAS eksi: ${qty(has)}.`);
       if(!adet&&Number(o.displayAyar||0)>1000)add('Açık stok','',o.productCode,o.name,`Ayar ${qty(o.displayAyar)}: 1000'den büyük olamaz.`);
       {const ck=openCostCheckV8(o);if(ck.level!=='ok'&&Math.abs(amt)>tol)add('Açık stok','',o.productCode,o.name,`Birim maliyet ${qty3(openUnitCostHas(o))} HAS: ${ck.text}. Stok → ALTIN STOKLARI → Açılış Maliyet HAS ile düzeltin.`);}
+      {const hm=openHasMismatchV8(o);if(hm)add('Açık stok','',o.productCode,o.name,`HAS adet × gram × ayar ile uyuşmuyor: ${hm}. Maliyeti etkilemez; gerekirse STOK DÜZELTME ile düzeltin.`);}
       if(gram>0&&has>gram+tol)add('Açık stok','',o.productCode,o.name,`HAS (${qty(has)}) gramdan (${qty(gram)}) fazla: milyem 1000'i geçmiş gibi.`);
       if(adet&&amt>0&&!(zg>0))add('Açık stok','',o.productCode,o.name,'Adetli stokta Z. Gram / Adet yok.');
     });
@@ -7576,8 +7579,8 @@ function stockSummaryView(){
     const sEl=document.getElementById('tiSearch'),qEl=document.getElementById('tiQty'),pEl=document.getElementById('tiPrice'),uEl=document.getElementById('tiUnit'),mEl=document.getElementById('tiPurity'),hEl=document.getElementById('tiHas'),tEl=document.getElementById('tiTotal'),hint=document.getElementById('tiHint'),listEl=document.getElementById('tiList');
     const mEl0=document.querySelector('#modalRoot .modal');if(mEl0){mEl0.style.width='96vw';mEl0.style.maxWidth='860px';}
     let item=null;
-    const priceFor=it=>{const px=state.prices.items.find(x=>x.code===it.priceCode||x.code===it.code);let price=Number(px?.buy||0);if(!price&&it.unit==='GR')price=Number(state.prices.has.buy||0)*(it.purity/1000);if(!price&&it.unit==='ADET')price=calcHas(Number(it.zGram||0),Number(it.purity||916))*Number(state.prices.has.buy||0);return price;};
-    const recalc=()=>{if(!item){uEl.value='';mEl.value='';hEl.value='';return;}const n=Number(qEl.value||0),gram=item.unit==='ADET'?n*Number(item.zGram||0):n;uEl.value=item.unit;mEl.value=item.purity;hEl.value=calcHas(gram,item.purity).toFixed(3);tEl.value=(n*Number(pEl.value||0)).toFixed(2);};
+    const priceFor=it=>{const px=state.prices.items.find(x=>x.code===it.priceCode||x.code===it.code);let price=Number(px?.buy||0);if(!price&&it.unit==='GR')price=Number(state.prices.has.buy||0)*(it.purity/1000);if(!price&&it.unit==='ADET')price=unitsHasV8(1,'ADET',it.zGram,Number(it.purity||916))*Number(state.prices.has.buy||0);return price;};
+    const recalc=()=>{if(!item){uEl.value='';mEl.value='';hEl.value='';return;}const n=Number(qEl.value||0);uEl.value=item.unit;mEl.value=item.purity;hEl.value=unitsHasV8(n,item.unit,item.zGram,item.purity).toFixed(3);tEl.value=(n*Number(pEl.value||0)).toFixed(2);};
     const pick=()=>{const it=findItem(sEl.value);if(!it){hint.textContent=sEl.value.trim()?`"${sEl.value.trim()}" bulunamadı`:'';hint.style.display=sEl.value.trim()?'block':'none';item=null;recalc();return false;}hint.style.display='none';if(item!==it){item=it;sEl.value=it.name;pEl.value=priceFor(it).toFixed(2);}recalc();return true;};
     /* Yazarken açılan ürün listesi: ↑↓ ile seçilir, Enter ya da tıklama ile alınır. */
     const sugEl=document.getElementById('tiSuggest');let sug=[],sugI=-1;
@@ -7599,7 +7602,7 @@ function stockSummaryView(){
     onEnter(sEl,()=>{if(!sEl.value.trim()&&sugI<0){closeModal();render();return;}if(sugEl.style.display!=='none'&&sugI>=0?sugTake(sugI):pick()){sugClose();focusAndSelect(qEl);}});
     onEnter(qEl,()=>focusAndSelect(pEl));onEnter(pEl,()=>focusAndSelect(tEl));onEnter(tEl,add);
     sEl.addEventListener('change',()=>{if(sEl.value.trim())pick();});sEl.addEventListener('input',()=>{hint.style.display='none';item=null;sugOpen();});
-    qEl.addEventListener('input',recalc);pEl.addEventListener('input',recalc);tEl.addEventListener('input',()=>{const n=Number(qEl.value||0),t=Number(tEl.value||0);if(n>0)pEl.value=t>0?(t/n).toFixed(2):'';const gram=item&&item.unit==='ADET'?n*Number(item.zGram||0):n;if(item)hEl.value=calcHas(gram,item.purity).toFixed(3);});
+    qEl.addEventListener('input',recalc);pEl.addEventListener('input',recalc);tEl.addEventListener('input',()=>{const n=Number(qEl.value||0),t=Number(tEl.value||0);if(n>0)pEl.value=t>0?(t/n).toFixed(2):'';if(item)hEl.value=unitsHasV8(n,item.unit,item.zGram,item.purity).toFixed(3);});
     bindDel();setTimeout(()=>{if(!['tiQty','tiPrice','tiTotal'].includes(document.activeElement?.id))focusAndSelect(sEl);},30);
   }
 
@@ -7992,11 +7995,24 @@ function stockSummaryView(){
   }
   /* Açık stok maliyet kontrolü: birim maliyet, birimdeki saf altın değeriyle (HAS) karşılaştırılır.
      0 / altın değerinin altında = kesin hatalı (kırmızı), %25'ten fazla üstünde = şüpheli (turuncu). Hiçbir şey kendiliğinden değişmez. */
+  /* ADET biriminde altın değeri karttan: milyem > 1000 = adet başı HAS × 1000 (çeyrek 1605, 10 gr külçe 9950), değilse gram × ayar.
+     Kart bilgisi yoksa stoktaki HAS / adet kullanılır. */
+  function openCardGoldPerUnitV8(o){
+    const card=getStockCard(o?.stockCardId)||(state.stockCardsMaster||[]).find(c=>normalizeInventoryName(c.productDefinition||c.name)===normalizeInventoryName(o?.name))||{};
+    const zg=Number(o?.zGram||card.zGram||0),pu=Number(o?.purity||card.purity||card.karat||0);if(zg>0&&pu>0&&pu<=1000)return zg*pu/1000;
+    const fm=Number(card.fixedMilyem||o?.fixedMilyem||o?.displayAyar||0);return fm>1000?fm/1000:0;
+  }
   function openGoldPerUnitV8(o){
-    const amt=Number(o?.amount||0),has=Number(o?.hasWeight||0);if(amt>0&&has>0)return has/amt;
-    const card=getStockCard(o?.stockCardId)||{},pu=Number(o?.purity||card.purity||card.karat||0)/1000,adet=String(o?.unit||'').toUpperCase()==='ADET',zg=Number(o?.zGram||card.zGram||0);
-    if(adet){const fm=Number(card.fixedMilyem||0);if(fm>1000)return fm/1000;return zg>0&&pu>0?zg*pu:0;}
-    return pu;
+    const amt=Number(o?.amount||0),has=Number(o?.hasWeight||0),adet=String(o?.unit||'').toUpperCase()==='ADET';
+    if(adet){const c=openCardGoldPerUnitV8(o);if(c>0)return c;}
+    if(amt>0&&has>0)return has/amt;
+    const card=getStockCard(o?.stockCardId)||{};return Number(o?.purity||card.purity||card.karat||0)/1000;
+  }
+  /* ADET stokta kayıtlı Mal HAS, adet × kart değerinden %3'ten fazla sapıyorsa bilgi notu (maliyeti etkilemez, hiçbir şey değişmez). */
+  function openHasMismatchV8(o){
+    if(String(o?.unit||'').toUpperCase()!=='ADET')return '';const amt=Number(o?.amount||0),has=Number(o?.hasWeight||0),c=openCardGoldPerUnitV8(o);
+    if(!(amt>0)||!(c>0))return '';const want=amt*c;if(Math.abs(has-want)<=want*0.03)return '';
+    return `Stoktaki Mal HAS ${qty(has)} — ${qty(amt)} adet × ${qty3(c)} = ${qty(want)} olmalı`;
   }
   function openCostCheckV8(o,cost){
     const c=Number(cost??openUnitCostHas(o)),g=openGoldPerUnitV8(o);
@@ -8013,7 +8029,7 @@ function stockSummaryView(){
     modal('Açılış / Barkodsuz Stok Maliyet HAS',`<div class="notice"><strong>Kâr hesabının temeli:</strong> Buradaki değer fiziksel saflık değil, ürünün size geliş maliyetidir. Örn. Çeyrek 1,630 HAS/adet; 24 Ayar 1 Gram 1,002 HAS/adet; 22 Ayar 1 Gram 0,930 HAS/adet; 22 Bilezik 0,926 HAS/gram.</div>
       <div id="openCostSummaryV8" style="margin-top:8px;font-weight:800;color:${badN?col.bad:col.ok}">${badN?`⚠ ${badN} üründe maliyet kontrol edilmeli (kırmızı: kesin hatalı, turuncu: şüpheli).`:'✓ Bütün maliyetler uygun görünüyor.'}</div>
       <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="openCostOnlyBadV8" ${badN?'checked':''}> Yalnız sorunlu satırları göster</label>
-      <div class="table-wrap" style="margin-top:8px;max-height:52vh"><table class="table"><thead><tr><th>Ürün</th><th>Birim</th><th class="num">Mevcut</th><th class="num">Mal HAS</th><th class="num">Altın değeri / birim</th><th class="num">Önerilen</th><th class="num">Maliyet HAS / Birim</th><th class="num">Toplam Maliyet HAS</th><th>Durum</th></tr></thead><tbody>${rows.map((o,i)=>{const ck=checks[i],sug=suggestedOpenUnitCostHas(o),g=openGoldPerUnitV8(o);return `<tr data-open-cost-row="${o.id}" data-level="${ck.level}"><td><strong>${esc(o.name)}</strong></td><td>${esc(o.unit||'')}</td><td class="num">${qty(o.amount)}</td><td class="num">${qty(o.hasWeight)}</td><td class="num">${g>0?qty3(g):'—'}</td><td class="num">${sug>0?`${qty3(sug)} <button class="btn btn-outline btn-sm" type="button" data-open-cost-sug="${o.id}" data-sug="${sug.toFixed(4)}" title="Önerilen değeri kutuya yazar; kaydetmek için MALİYETLERİ KAYDET">Öneriyi yaz</button>`:'—'}</td><td><input class="input open-cost-rate" data-open-cost-id="${o.id}" type="number" step="0.0001" value="${openUnitCostHas(o).toFixed(4)}"></td><td class="num" id="openCostTotal${i}">${qty(openInventoryCostHas(o))}</td><td data-open-cost-state="${o.id}" style="font-weight:800;color:${col[ck.level]}">${esc(ck.text)}</td></tr>`;}).join('')}</tbody></table></div>
+      <div class="table-wrap" style="margin-top:8px;max-height:52vh"><table class="table"><thead><tr><th>Ürün</th><th>Birim</th><th class="num">Mevcut</th><th class="num">Mal HAS</th><th class="num">Altın değeri / birim</th><th class="num">Önerilen</th><th class="num">Maliyet HAS / Birim</th><th class="num">Toplam Maliyet HAS</th><th>Durum</th></tr></thead><tbody>${rows.map((o,i)=>{const ck=checks[i],sug=suggestedOpenUnitCostHas(o),g=openGoldPerUnitV8(o);return `<tr data-open-cost-row="${o.id}" data-level="${ck.level}"><td><strong>${esc(o.name)}</strong></td><td>${esc(o.unit||'')}</td><td class="num">${qty(o.amount)}</td><td class="num">${qty(o.hasWeight)}</td><td class="num">${g>0?qty3(g):'—'}</td><td class="num">${sug>0?`${qty3(sug)} <button class="btn btn-outline btn-sm" type="button" data-open-cost-sug="${o.id}" data-sug="${sug.toFixed(4)}" title="Önerilen değeri kutuya yazar; kaydetmek için MALİYETLERİ KAYDET">Öneriyi yaz</button>`:'—'}</td><td><input class="input open-cost-rate" data-open-cost-id="${o.id}" type="number" step="0.0001" value="${openUnitCostHas(o).toFixed(4)}"></td><td class="num" id="openCostTotal${i}">${qty(openInventoryCostHas(o))}</td><td><div data-open-cost-state="${o.id}" style="font-weight:800;color:${col[ck.level]}">${esc(ck.text)}</div>${openHasMismatchV8(o)?`<small class="muted" data-open-has-note="${o.id}">ℹ ${esc(openHasMismatchV8(o))}</small>`:''}</td></tr>`;}).join('')}</tbody></table></div>
       <div class="section-head" style="margin-top:14px"><h3>Geçmiş satışları düzelt</h3><span>${fixList.length} fiş</span></div>
       <div class="muted" style="margin-bottom:6px">Bu dönemde barkodsuz satırının maliyeti <b>şu anki</b> birim maliyetten farklı olan fişler. Önce yukarıdaki maliyetleri düzeltip kaydedin, sonra buradan fişleri düzeltin. Satış tutarı, stok ve kasa değişmez; yalnız kâr düzelir.</div>
       <div class="table-wrap" style="max-height:30vh"><table class="table" id="openCostSalesV8"><thead><tr><th><input type="checkbox" id="openCostSalesAllV8"></th><th>Tarih</th><th>Fiş</th><th>Ürün</th><th class="num">Eski maliyet</th><th class="num">Yeni maliyet</th><th></th></tr></thead><tbody>${fixList.map(({s,plan})=>`<tr><td><input type="checkbox" data-open-cost-sale="${esc(s.id)}"></td><td>${esc(trDate(s.date))}</td><td>${esc(s.docNo||s.id)}</td><td>${plan.map(x=>esc(x.name)).join(', ')}</td><td class="num">${qty(plan.reduce((n,x)=>n+x.oldC,0))}</td><td class="num"><strong>${qty(plan.reduce((n,x)=>n+x.newC,0))}</strong></td><td><button class="btn btn-outline btn-sm" type="button" data-open-cost-fix="${esc(s.id)}">Düzelt</button></td></tr>`).join('')||'<tr><td colspan="7" class="muted">Düzeltilecek fiş yok</td></tr>'}</tbody></table></div>
