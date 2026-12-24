@@ -1267,7 +1267,9 @@ test('Açılış Maliyet HAS: 0 ve altın değerinin altındaki maliyetler işar
   const base = st.openStocks.find((x) => x.period === per);
   st.openStocks.push({ ...base, stockCardId: '', fixedMilyem: undefined, id: 'OPC-YARIM', name: 'YARIM', unit: 'ADET', amount: 2, hasWeight: 6.412, purity: 916, displayAyar: 916, zGram: 3.5, inventoryUnitCostHas: 1.8351, openingUnitCostHas: 1.8351 });
   st.openStocks.push({ ...base, stockCardId: '', fixedMilyem: undefined, id: 'OPC-CB', name: 'CEYREK BİLEKLİK', unit: 'ADET', amount: 1, hasWeight: 1.603, purity: 916, displayAyar: 916, zGram: 1.75, inventoryUnitCostHas: 0, openingUnitCostHas: 0 });
-  st.openStocks.push({ ...base, stockCardId: '', fixedMilyem: undefined, id: 'OPC-05', name: '22 Ayar 0,5 Gram', unit: 'ADET', amount: 16, hasWeight: 8.47, purity: 916, displayAyar: 916, zGram: 0.5, inventoryUnitCostHas: 0.465, openingUnitCostHas: 0.465 });
+  // Kullanıcı verisindeki gibi: milyem adet başı HAS × 1000 (0,5 gr = 458, 0,25 gr = 229)
+  st.openStocks.push({ ...base, stockCardId: '', fixedMilyem: undefined, id: 'OPC-05U', name: '22 Ayar 0,5 Gram', unit: 'ADET', amount: 16, hasWeight: 8.47, purity: 458, displayAyar: 458, zGram: 0.5, inventoryUnitCostHas: 0.465, openingUnitCostHas: 0.465 });
+  st.openStocks.push({ ...base, stockCardId: '', fixedMilyem: undefined, id: 'OPC-025U', name: '22 Ayar 0,25 Gram', unit: 'ADET', amount: 9, hasWeight: 2.23, purity: 229, displayAyar: 229, zGram: 0.25, inventoryUnitCostHas: 0.2325, openingUnitCostHas: 0.2325 });
   st.openStocks.push({ ...base, stockCardId: '', fixedMilyem: undefined, id: 'OPC-OK', name: 'TEST 22 GRAM', unit: 'GR', amount: 10, hasWeight: 9.16, purity: 916, displayAyar: 916, inventoryUnitCostHas: 0.93, openingUnitCostHas: 0.93 });
   st.sales = st.sales || [];
   st.sales.unshift({ id: 'SALE-OPC', docNo: 'SAT-TEST-000001', status: 'Tamamlandı', period: per, date: new Date().toISOString(), customerId: 'CASH', total: 21000, costHas: 1.8351, profitHas: 1.6, lines: [{ name: 'YARIM', sourceType: 'open', openStockId: 'OPC-YARIM', qty: 1, unit: 'ADET', karat: '916', costHas: 1.8351, saleHas: 3.43, total: 21000 }], payments: [] });
@@ -1283,8 +1285,9 @@ test('Açılış Maliyet HAS: 0 ve altın değerinin altındaki maliyetler işar
   assert.equal(await p.getAttribute('[data-open-cost-row="OPC-CB"]', 'data-level'), 'bad');
   assert.equal(await p.getAttribute('[data-open-cost-row="OPC-OK"]', 'data-level'), 'ok');
   // Stoktaki HAS fazla (8,47) ama maliyet 0,465 doğru: kırmızı değil, yalnız HAS notu
-  assert.equal(await p.getAttribute('[data-open-cost-row="OPC-05"]', 'data-level'), 'ok');
-  assert.match(await p.innerText('[data-open-has-note="OPC-05"]'), /8,47[\s\S]*7,33/);
+  for (const id of ['OPC-05U', 'OPC-025U']) assert.equal(await p.getAttribute(`[data-open-cost-row="${id}"]`, 'data-level'), 'ok', id + ' uygun olmalı');
+  assert.match(await p.innerText('[data-open-has-note="OPC-05U"]'), /7,33/);
+  assert.match(await p.innerText('[data-open-has-note="OPC-025U"]'), /2,06/);
   assert.match(await p.innerText('[data-open-cost-state="OPC-CB"]'), /Maliyet yok/);
   assert.match(await p.innerText('[data-open-cost-state="OPC-YARIM"]'), /altında/);
   // Öneri yalnız kutuyu doldurur (çeyrek bileklik → 1,630); YARIM elle 3,22
