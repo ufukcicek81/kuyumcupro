@@ -1259,6 +1259,71 @@ test('satış sonrası "Fatura kes" ile açılan taslak "Kaydet ve Gönder" ile 
   } finally { srv.close(); }
 });
 
+test('Açılış Maliyet HAS: 0 ve altın değerinin altındaki maliyetler işaretlenir; öneri yazılır; geçmiş satış maliyeti düzeltilir; Veri Kontrol uyarır', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state, per = st.activePeriod;
+  const base = st.openStocks.find((x) => x.period === per);
+  st.openStocks.push({ ...base, id: 'OPC-YARIM', name: 'YARIM', unit: 'ADET', amount: 2, hasWeight: 6.412, purity: 916, displayAyar: 916, zGram: 3.5, inventoryUnitCostHas: 1.8351, openingUnitCostHas: 1.8351 });
+  st.openStocks.push({ ...base, id: 'OPC-CB', name: 'CEYREK BİLEKLİK', unit: 'ADET', amount: 1, hasWeight: 1.603, purity: 916, displayAyar: 916, zGram: 1.75, inventoryUnitCostHas: 0, openingUnitCostHas: 0 });
+  st.openStocks.push({ ...base, id: 'OPC-OK', name: 'TEST 22 GRAM', unit: 'GR', amount: 10, hasWeight: 9.16, purity: 916, displayAyar: 916, inventoryUnitCostHas: 0.93, openingUnitCostHas: 0.93 });
+  st.sales = st.sales || [];
+  st.sales.unshift({ id: 'SALE-OPC', docNo: 'SAT-TEST-000001', status: 'Tamamlandı', period: per, date: new Date().toISOString(), customerId: 'CASH', total: 21000, costHas: 1.8351, profitHas: 1.6, lines: [{ name: 'YARIM', sourceType: 'open', openStockId: 'OPC-YARIM', qty: 1, unit: 'ADET', karat: '916', costHas: 1.8351, saleHas: 3.43, total: 21000 }], payments: [] });
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => document.querySelector('[data-go="stocks"],[data-route="stocks"]').click());
+  await p.waitForTimeout(500);
+  const sv = await p.$('[data-stock-view="summary"]'); if (sv) { await sv.click(); await p.waitForTimeout(300); }
+  await p.click('#editOpeningCosts');
+  await p.waitForSelector('[data-open-cost-row="OPC-YARIM"]');
+  assert.match(await p.innerText('#openCostSummaryV8'), /kontrol edilmeli/);
+  assert.equal(await p.getAttribute('[data-open-cost-row="OPC-YARIM"]', 'data-level'), 'bad');
+  assert.equal(await p.getAttribute('[data-open-cost-row="OPC-CB"]', 'data-level'), 'bad');
+  assert.equal(await p.getAttribute('[data-open-cost-row="OPC-OK"]', 'data-level'), 'ok');
+  assert.match(await p.innerText('[data-open-cost-state="OPC-CB"]'), /Maliyet yok/);
+  assert.match(await p.innerText('[data-open-cost-state="OPC-YARIM"]'), /altında/);
+  // Öneri yalnız kutuyu doldurur (çeyrek bileklik → 1,630); YARIM elle 3,22
+  await p.click('[data-open-cost-sug="OPC-CB"]');
+  assert.equal(Number(await p.inputValue('.open-cost-rate[data-open-cost-id="OPC-CB"]')), 1.63);
+  assert.equal(fb.db.state.openStocks.find((x) => x.id === 'OPC-CB').inventoryUnitCostHas, 0, 'kaydetmeden değişmemeli');
+  await p.fill('.open-cost-rate[data-open-cost-id="OPC-YARIM"]', '3.22');
+  assert.match(await p.innerText('[data-open-cost-state="OPC-YARIM"]'), /Uygun/);
+  await p.click('#modalConfirm');
+  for (let i = 0; i < 40 && Number(fb.db.state.openStocks.find((x) => x.id === 'OPC-YARIM').inventoryUnitCostHas) !== 3.22; i++) await p.waitForTimeout(250);
+  assert.equal(Number(fb.db.state.openStocks.find((x) => x.id === 'OPC-CB').inventoryUnitCostHas), 1.63);
+  // Pencere yeniden açılır; geçmiş satış listede, seçilip düzeltilir
+  await p.waitForSelector('[data-open-cost-sale="SALE-OPC"]');
+  await p.check('[data-open-cost-sale="SALE-OPC"]');
+  await p.click('#openCostSalesFixV8');
+  for (let i = 0; i < 40 && Number(fb.db.state.sales.find((x) => x.id === 'SALE-OPC').lines[0].costHas) !== 3.22; i++) await p.waitForTimeout(250);
+  const sale = fb.db.state.sales.find((x) => x.id === 'SALE-OPC');
+  assert.equal(Number(sale.lines[0].costHas), 3.22);
+  assert.ok(Math.abs(Number(sale.profitHas) - (1.6 - (3.22 - 1.8351))) < 0.0001, 'kâr maliyet farkı kadar düşmeli');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('fatura: 1000\'den büyük milyemli adet satırı (24 ayar 5 gr = 4975) altın bedeli adetle hesaplanır, işçilik çıkar', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state;
+  st.sales = st.sales || [];
+  st.sales.unshift({ id: 'SALE-4975', docNo: 'SAT-TEST-004975', status: 'Tamamlandı', period: st.activePeriod, date: new Date().toISOString(), customerId: 'CASH', total: 30800, hasSellRateAtSale: 6104.72, lines: [{ name: '24 AYAR 5 GRAM', sourceType: 'open', qty: 1, weight: 5, unit: 'GR', karat: '4975', total: 30800, costHas: 4.975 }], payments: [] });
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.evaluate(() => document.querySelector('[data-go="invoices"],[data-route="invoices"]').click());
+  await p.click('[data-invoice-view="sales"]');
+  await p.click('[data-invoice-draft="SALE-4975"]');
+  await p.waitForSelector('[data-inv-gold="0"]');
+  const gold = Number(await p.inputValue('[data-inv-gold="0"]'));
+  assert.ok(Math.abs(gold - 4.975 * 6104.72) < 1, 'altın bedeli 4,975 HAS × kur olmalı: ' + gold);
+  assert.match(await p.innerText('#invDraftBox .invoice-lines tbody'), /805/);
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
 test('fatura taslağı: altın bedeli, işçilik ve yalnız işçilikten KDV ayrılır; entegratöre ayrıntılı gider', async () => {
   const p = await newDevice(browser, appUrl, createFakeFirebase());
   let sent = null;
