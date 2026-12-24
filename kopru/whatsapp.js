@@ -77,13 +77,25 @@ async function loadLib() {
   }
 }
 
+/* WhatsApp olayları ayrıca whatsapp.log dosyasına yazılır (pencere kapansa da kopma sebebi sonradan okunur; 1 MB'ı geçince eski yarısı silinir). */
+let logFile = path.join(__dirname, 'whatsapp.log');
+function fileLog(line) {
+  if (!logFile) return;
+  try {
+    fs.appendFileSync(logFile, new Date().toLocaleString('tr-TR') + '  ' + line + '\n');
+    const st = fs.statSync(logFile);
+    if (st.size > 1024 * 1024) { const t = fs.readFileSync(logFile, 'utf8'); fs.writeFileSync(logFile, t.slice(Math.floor(t.length / 2))); }
+  } catch (_) {}
+}
 function configure(o = {}) {
+  const base = typeof o.log === 'function' ? o.log : opts.baseLog || (() => {});
   opts = {
     ...opts,
     minIntervalMs: Math.max(1000, Number(o.waMinIntervalMs || opts.minIntervalMs)),
     dailyLimit: Math.max(1, Number(o.waDailyLimit || opts.dailyLimit)),
     sendWaitMs: Math.max(0, Number(o.waSendWaitMs != null ? o.waSendWaitMs : opts.sendWaitMs)),
-    log: typeof o.log === 'function' ? o.log : opts.log
+    baseLog: base,
+    log: (m) => { fileLog(m); base(m); }
   };
 }
 
@@ -119,10 +131,15 @@ async function waitConnected(ms) {
 /* Bekçi: oturum varken bağlantı düşmüş ve yeniden deneme kurulmamışsa (ör. hata sonrası) dakikada bir yeniden bağlanır.
    Bilgisayar uykudan uyanınca (saat sıçraması) "bağlı" görünen ama ölmüş bağlantı kapatılır, yenisi kurulur. */
 let lastTick = Date.now();
+let connectingSince = 0;
 const watchdog = setInterval(() => {
   const now = Date.now(), slept = now - lastTick > 90000; lastTick = now;
   try {
     if (slept && sock && status === 'bağlı') { opts.log('WhatsApp: bilgisayar uykudan uyandı, bağlantı yenileniyor.'); try { sock.end(new Error('uykudan uyandı')); } catch (_) {} return; }
+    // "Bağlı" görünen ama soketi kapanmış bağlantı (ağ değişti, modem yeniden başladı): kapatılır, yeniden bağlanılır.
+    if (sock && status === 'bağlı' && sock.ws && sock.ws.isOpen === false && sock.ws.isConnecting !== true) { opts.log('WhatsApp: bağlantı sessizce kapanmış, yenileniyor.'); try { sock.end(new Error('soket kapalı')); } catch (_) {} return; }
+    // Uzun süre "bağlanıyor"da takılı kaldıysa (olay gelmedi) soket yenilenir.
+    if (sock && status === 'bağlanıyor' && connectingSince && now - connectingSince > 120000) { opts.log('WhatsApp: bağlantı 2 dakikadır kurulamadı, yeniden deneniyor.'); connectingSince = 0; const old = sock; sock = null; try { old.end(new Error('bağlanma zaman aşımı')); } catch (_) {} start().catch(() => {}); return; }
     if (!sock && !starting && !reconnectTimer && status !== 'qr' && status !== 'kapalı' && hasSession()) start().catch(() => {});
   } catch (_) {}
 }, 30000);
@@ -135,14 +152,23 @@ async function start() {
   starting = (async () => {
     const { baileys, pino, QR } = await loadLib();
     const makeWASocket = baileys.default || baileys.makeWASocket;
-    const { useMultiFileAuthState, DisconnectReason, Browsers } = baileys;
-    status = 'bağlanıyor'; lastError = '';
+    const { useMultiFileAuthState, DisconnectReason, Browsers, makeCacheableSignalKeyStore } = baileys;
+    status = 'bağlanıyor'; lastError = ''; connectingSince = Date.now();
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
     const version = await latestVersion(baileys);
+    const logger = pino({ level: 'silent' });
+    /* Kararlılık: anahtarlar bellekte önbelleklenir (disk yarışında oturum bozulmaz), bağlantı 20 sn'de bir canlı tutulur,
+       yavaş internette 60 sn beklenir; eski mesaj isteği boş cevaplanır (yeniden deneme döngüsü olmaz). */
     const s = makeWASocket({
       ...(version ? { version } : {}),
-      auth: state,
-      logger: pino({ level: 'silent' }),
+      auth: typeof makeCacheableSignalKeyStore === 'function' && state && state.keys ? { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) } : state,
+      logger,
+      keepAliveIntervalMs: 20000,
+      connectTimeoutMs: 60000,
+      defaultQueryTimeoutMs: 60000,
+      retryRequestDelayMs: 2000,
+      getMessage: async () => undefined,
+      emitOwnEvents: false,
       browser: Browsers && Browsers.windows ? Browsers.windows('Asil Kuyumcu') : ['Asil Kuyumcu', 'Desktop', '1.0'],
       markOnlineOnConnect: false,
       syncFullHistory: false
@@ -157,7 +183,7 @@ async function start() {
         opts.log('WhatsApp: QR kod hazır — programdan okutun.');
       }
       if (u.connection === 'open') {
-        status = 'bağlı'; qrDataUrl = ''; lastError = ''; failCount = 0; lastCode = 0;
+        status = 'bağlı'; qrDataUrl = ''; lastError = ''; failCount = 0; lastCode = 0; connectingSince = 0;
         me = String((s.user && s.user.id) || '').split(':')[0].split('@')[0];
         opts.log(`WhatsApp bağlandı: ${me}`);
       }
@@ -180,13 +206,13 @@ async function start() {
         }
         if (code === R.restartRequired) { status = 'bağlanıyor'; opts.log('WhatsApp: QR okundu, bağlantı yenileniyor…'); scheduleReconnect(500); return; }
         failCount++;
-        // Bozuk oturum / reddedilen sürüm: art arda açılamıyorsa oturum silinir ve yeni QR üretilir.
-        if (code === R.badSession || code === R.forbidden || code === R.multideviceMismatch || ((code === 405 || code === 401) && failCount >= 3) || (failCount >= 8 && ![408, 428, 503].includes(code))) {
-          if (hasSession()) { wipeSession(); opts.log(`WhatsApp oturumu açılamadı (kod ${code || '?'}); oturum sıfırlandı, yeni QR kod hazırlanıyor.`); }
-          if (code === 405 || failCount >= 8) waVersion = null;
-        }
+        /* Oturum artık kendiliğinden SİLİNMEZ (her kopmada QR okutma derdi buydu). Yalnız telefondan çıkış (loggedOut) ya da
+           art arda 5 kez "bozuk oturum" (badSession / multideviceMismatch) gelirse silinir. Reddedilen sürümde (405) güncel sürüm yeniden alınır. */
+        if ((code === R.badSession || code === R.multideviceMismatch) && failCount >= 5 && hasSession()) { wipeSession(); opts.log(`WhatsApp oturumu açılamadı (kod ${code}); oturum sıfırlandı, yeni QR kod hazırlanıyor.`); }
+        if (code === 405 || failCount % 4 === 0) waVersion = null;
+        if (code === R.forbidden) { lastError = 'WhatsApp bu numarayı geçici olarak kısıtlamış olabilir (403). Telefondaki WhatsApp\'ı kontrol edin.'; }
         const wait = Math.min(60000, 3000 * Math.pow(2, Math.min(failCount - 1, 5)));
-        status = 'bağlanıyor';
+        status = 'bağlanıyor'; connectingSince = Date.now() + wait;
         opts.log(`WhatsApp bağlantısı koptu (kod ${code || '?'}${lastError ? ': ' + lastError : ''}); ${Math.round(wait / 1000)} sn sonra yeniden denenecek.`);
         scheduleReconnect(wait);
       }
@@ -248,6 +274,6 @@ async function logout() {
 
 // Testler için: sahte kütüphane / soket.
 function _setLib(l) { lib = l; }
-function _reset(files) { inboxList = null; lidMap = null; if (files !== undefined) { inboxFile = files && files.inbox; lidFile = files && files.lid; } clearTimeout(reconnectTimer); failCount = 0; lastCode = 0; waVersion = null; sock = null; starting = null; status = 'kapalı'; qrDataUrl = ''; me = ''; lastError = ''; queue = Promise.resolve(); lastSendAt = 0; daily = { day: '', count: 0 }; }
+function _reset(files) { logFile = (files && files.log) || null; connectingSince = 0; inboxList = null; lidMap = null; if (files !== undefined) { inboxFile = files && files.inbox; lidFile = files && files.lid; } clearTimeout(reconnectTimer); failCount = 0; lastCode = 0; waVersion = null; sock = null; starting = null; status = 'kapalı'; qrDataUrl = ''; me = ''; lastError = ''; queue = Promise.resolve(); lastSendAt = 0; daily = { day: '', count: 0 }; }
 
 module.exports = { configure, start, info, send, logout, hasSession, normPhone, inbox, _onIncoming: onIncoming, _setLib, _reset };

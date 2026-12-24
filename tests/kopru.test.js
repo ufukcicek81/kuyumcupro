@@ -190,7 +190,7 @@ test('WhatsApp köprüsü: bağlantı kısa süre koparsa mesaj reddedilmez, yen
   }
 });
 
-test('WhatsApp köprüsü: güncel WhatsApp Web sürümüyle bağlanır; kopmada bekleyerek dener, 405 tekrarlanırsa oturum sıfırlanır, başka yerde açılınca hemen denemez', async () => {
+test('WhatsApp köprüsü: güncel WhatsApp Web sürümüyle bağlanır; kopmada bekleyerek dener, oturumu kendiliğinden silmez, başka yerde açılınca hemen denemez', async () => {
   const wa = k.wa; wa._reset();
   const { EventEmitter } = require('events');
   const logs = [], made = [];
@@ -214,8 +214,16 @@ test('WhatsApp köprüsü: güncel WhatsApp Web sürümüyle bağlanır; kopmada
   close(440);
   assert.equal(wa.info().status, 'hata'); assert.match(wa.info().error, /başka bir yerde/);
   close(405); close(405);
-  assert.match(logs.at(-1), /oturum sıfırlandı|sn sonra/);
+  assert.match(logs.at(-1), /sn sonra/);
   assert.ok(Number(wa.info().tries) >= 3);
+  // Art arda kopmalarda oturum kendiliğinden silinmez (her seferinde QR okutma olmaz)
+  for (let i = 0; i < 8; i++) close(405);
+  assert.ok(!logs.some((l) => /oturum sıfırlandı/.test(l)), 'oturum silinmemeli');
+  assert.equal(wa.info().status, 'bağlanıyor');
+  // Kararlılık ayarları: bağlantı canlı tutulur, yavaş internette beklenir
+  assert.equal(made[0].keepAliveIntervalMs, 20000);
+  assert.equal(made[0].connectTimeoutMs, 60000);
+  assert.equal(typeof made[0].getMessage, 'function');
   wa._reset();
 });
 

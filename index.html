@@ -7999,8 +7999,11 @@ function stockSummaryView(){
      Kart bilgisi yoksa stoktaki HAS / adet kullanılır. */
   function openCardGoldPerUnitV8(o){
     const card=getStockCard(o?.stockCardId)||(state.stockCardsMaster||[]).find(c=>normalizeInventoryName(c.productDefinition||c.name)===normalizeInventoryName(o?.name))||{};
-    const zg=Number(o?.zGram||card.zGram||0),pu=Number(o?.purity||card.purity||card.karat||0);if(zg>0&&pu>0&&pu<=1000)return zg*pu/1000;
-    const fm=Number(card.fixedMilyem||o?.fixedMilyem||o?.displayAyar||0);return fm>1000?fm/1000:0;
+    /* Standart ayar (916, 995 …) gramla çarpılır; başka her milyem adet başı HAS × 1000'dir (0,5 gr = 458, 0,25 gr = 229, çeyrek 1605). */
+    const AYAR=[333,375,417,500,585,750,875,900,916,995,999,1000],zg=Number(o?.zGram||card.zGram||0);
+    const vals=[card.fixedMilyem,o?.fixedMilyem,o?.displayAyar,o?.purity,card.purity,card.karat].map(v=>Number(String(v??'').replace(',','.'))).filter(v=>v>0);
+    const perPiece=vals.find(v=>!AYAR.includes(Math.round(v)));if(perPiece)return perPiece/1000;
+    const ayar=vals.find(v=>AYAR.includes(Math.round(v)));return ayar&&zg>0?zg*ayar/1000:0;
   }
   function openGoldPerUnitV8(o){
     const amt=Number(o?.amount||0),has=Number(o?.hasWeight||0),adet=String(o?.unit||'').toUpperCase()==='ADET';
