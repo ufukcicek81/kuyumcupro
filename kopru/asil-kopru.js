@@ -18,7 +18,7 @@ const ENDPOINTS = {
   live: 'https://einvoiceservice.isnet.net.tr'
 };
 const TEST_VKN = '4810173324';
-const VERSION = '2.3';
+const VERSION = '2.4';
 // WhatsApp modülü yoksa (eski güncelleme) köprü yine çalışsın; yalnız WhatsApp kapalı olur.
 let wa;
 try { wa = require('./whatsapp'); } catch (e) {
@@ -510,6 +510,8 @@ async function handle(cfg, req, res) {
   }
 }
 function log(s) { console.log(new Date().toLocaleString('tr-TR') + '  ' + s); }
+/* Beklenmeyen bir hata köprüyü (ve WhatsApp bağlantısını) düşürmesin: kaydedilir, köprü çalışmaya devam eder. */
+if (require.main === module) process.on('unhandledRejection', (e) => { try { log('Beklenmeyen hata (köprü çalışmaya devam ediyor): ' + ((e && e.message) || e)); } catch (_) {} });
 
 if (require.main === module) {
   const cfg = loadConfig();
