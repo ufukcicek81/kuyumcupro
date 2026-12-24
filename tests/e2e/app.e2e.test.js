@@ -1265,9 +1265,10 @@ test('Açılış Maliyet HAS: 0 ve altın değerinin altındaki maliyetler işar
   await p.waitForTimeout(2500);
   const st = fb.db.state, per = st.activePeriod;
   const base = st.openStocks.find((x) => x.period === per);
-  st.openStocks.push({ ...base, id: 'OPC-YARIM', name: 'YARIM', unit: 'ADET', amount: 2, hasWeight: 6.412, purity: 916, displayAyar: 916, zGram: 3.5, inventoryUnitCostHas: 1.8351, openingUnitCostHas: 1.8351 });
-  st.openStocks.push({ ...base, id: 'OPC-CB', name: 'CEYREK BİLEKLİK', unit: 'ADET', amount: 1, hasWeight: 1.603, purity: 916, displayAyar: 916, zGram: 1.75, inventoryUnitCostHas: 0, openingUnitCostHas: 0 });
-  st.openStocks.push({ ...base, id: 'OPC-OK', name: 'TEST 22 GRAM', unit: 'GR', amount: 10, hasWeight: 9.16, purity: 916, displayAyar: 916, inventoryUnitCostHas: 0.93, openingUnitCostHas: 0.93 });
+  st.openStocks.push({ ...base, stockCardId: '', fixedMilyem: undefined, id: 'OPC-YARIM', name: 'YARIM', unit: 'ADET', amount: 2, hasWeight: 6.412, purity: 916, displayAyar: 916, zGram: 3.5, inventoryUnitCostHas: 1.8351, openingUnitCostHas: 1.8351 });
+  st.openStocks.push({ ...base, stockCardId: '', fixedMilyem: undefined, id: 'OPC-CB', name: 'CEYREK BİLEKLİK', unit: 'ADET', amount: 1, hasWeight: 1.603, purity: 916, displayAyar: 916, zGram: 1.75, inventoryUnitCostHas: 0, openingUnitCostHas: 0 });
+  st.openStocks.push({ ...base, stockCardId: '', fixedMilyem: undefined, id: 'OPC-05', name: '22 Ayar 0,5 Gram', unit: 'ADET', amount: 16, hasWeight: 8.47, purity: 916, displayAyar: 916, zGram: 0.5, inventoryUnitCostHas: 0.465, openingUnitCostHas: 0.465 });
+  st.openStocks.push({ ...base, stockCardId: '', fixedMilyem: undefined, id: 'OPC-OK', name: 'TEST 22 GRAM', unit: 'GR', amount: 10, hasWeight: 9.16, purity: 916, displayAyar: 916, inventoryUnitCostHas: 0.93, openingUnitCostHas: 0.93 });
   st.sales = st.sales || [];
   st.sales.unshift({ id: 'SALE-OPC', docNo: 'SAT-TEST-000001', status: 'Tamamlandı', period: per, date: new Date().toISOString(), customerId: 'CASH', total: 21000, costHas: 1.8351, profitHas: 1.6, lines: [{ name: 'YARIM', sourceType: 'open', openStockId: 'OPC-YARIM', qty: 1, unit: 'ADET', karat: '916', costHas: 1.8351, saleHas: 3.43, total: 21000 }], payments: [] });
   fb.db.state = st; await p.context().close();
@@ -1281,6 +1282,9 @@ test('Açılış Maliyet HAS: 0 ve altın değerinin altındaki maliyetler işar
   assert.equal(await p.getAttribute('[data-open-cost-row="OPC-YARIM"]', 'data-level'), 'bad');
   assert.equal(await p.getAttribute('[data-open-cost-row="OPC-CB"]', 'data-level'), 'bad');
   assert.equal(await p.getAttribute('[data-open-cost-row="OPC-OK"]', 'data-level'), 'ok');
+  // Stoktaki HAS fazla (8,47) ama maliyet 0,465 doğru: kırmızı değil, yalnız HAS notu
+  assert.equal(await p.getAttribute('[data-open-cost-row="OPC-05"]', 'data-level'), 'ok');
+  assert.match(await p.innerText('[data-open-has-note="OPC-05"]'), /8,47[\s\S]*7,33/);
   assert.match(await p.innerText('[data-open-cost-state="OPC-CB"]'), /Maliyet yok/);
   assert.match(await p.innerText('[data-open-cost-state="OPC-YARIM"]'), /altında/);
   // Öneri yalnız kutuyu doldurur (çeyrek bileklik → 1,630); YARIM elle 3,22
@@ -1505,6 +1509,28 @@ test('satış geçmişi: tam pencere, tarih ve ödeme/banka filtresi, ödeme şe
   assert.match(await p.innerText('#saleHistBody'), /SAT-\d{4}-0+1/, 'bugün filtresinde görünmeli');
   await p.fill('#saleHistFrom', '2099-01-01');
   assert.match(await p.innerText('#saleHistBody'), /Satış bulunamadı/, 'ileri tarihte satış olmamalı');
+  assert.deepEqual(p.errors, []);
+  await p.context().close();
+});
+
+test('satış: Altın / Ziynet takasında 5 gr külçe (milyem 4975) 1 adet = 4,975 HAS; fiyat 5 kat çıkmaz', async () => {
+  const fb = createFakeFirebase();
+  let p = await newDevice(browser, appUrl, fb);
+  await p.waitForTimeout(2500);
+  const st = fb.db.state;
+  // Kullanıcı verisindeki gibi: açık stokta milyem adet başı HAS × 1000 (4975)
+  st.openStocks.filter((o) => /5 Gram Külçe/i.test(o.name)).forEach((o) => { o.purity = 4975; });
+  fb.db.state = st; await p.context().close();
+  p = await newDevice(browser, appUrl, fb);
+  await p.click('[data-go="sales"]');
+  await p.waitForSelector('[data-pay="Altın / Ziynet"]');
+  await p.click('[data-pay="Altın / Ziynet"]');
+  await p.waitForSelector('#tiSearch'); await p.fill('#tiSearch', '24 Ayar 5 Gram Külçe'); await p.press('#tiSearch', 'Enter');
+  await p.fill('#tiQty', '1'); await p.waitForTimeout(150);
+  assert.equal(await p.inputValue('#tiPurity'), '4975');
+  assert.equal(Number(await p.inputValue('#tiHas')), 4.975, 'HAS adetle hesaplanmalı');
+  await p.fill('#tiQty', '2'); await p.waitForTimeout(150);
+  assert.equal(Number(await p.inputValue('#tiHas')), 9.95);
   assert.deepEqual(p.errors, []);
   await p.context().close();
 });
